@@ -1,0 +1,72 @@
+# TaskLite recommendations
+
+Check each item after verifying the behavior described. Use synthetic tasks and a disposable data directory for persistence tests.
+
+## High priority
+
+### Protect task data
+
+- [ ] Distinguish a missing database from an unreadable or malformed file. Block writes after a read failure and verify the original bytes survive a subsequent save. See [server.js](server.js#L18).
+- [ ] Write to a temporary file in the same directory and atomically replace the database. Interrupt a save and verify the previous file remains readable.
+- [ ] Rotate backups and test restoring a previous version.
+- [ ] Return an HTTP error when persistence fails. Simulate a failed write for both POST and DELETE and check the response. See [server.js](server.js#L100).
+- [ ] Check HTTP status and network errors on every mutation, including rollover. Show failed changes and allow retry without losing the edit. See [App.jsx](src/App.jsx#L319).
+
+### Keep browser and server data consistent
+
+- [ ] Show connection status and pending changes. Queue offline edits and reconcile them on reconnect before replacing browser state. Verify creates, edits and deletions survive a refresh and reconnection. See [App.jsx](src/App.jsx#L237).
+- [ ] Persist an empty offline list. Delete the last task and reload offline to verify it stays deleted.
+- [ ] Protect pending changes from delayed polling responses. Test a refresh that starts before a save and returns afterward.
+- [ ] Detect conflicting updates from two tabs or devices. Verify a stale edit cannot silently overwrite a newer completion or restore a deleted task.
+
+### Preserve recurring work
+
+- [ ] Support moving one occurrence and explicitly editing the whole series. Verify drag, mobile arrows and Move Forward preserve future dates when postponing a single occurrence. See [App.jsx](src/App.jsx#L332).
+- [ ] Define how multiple overdue occurrences and tasks already scheduled tomorrow should carry forward. Verify the resulting task count and distinguish deferred, skipped and completed occurrences.
+- [ ] Fix overdue projection for long intervals. Verify a task repeating every 30 days remains visible on days 22 through 29 if unfinished. See [App.jsx](src/App.jsx#L146).
+- [ ] Align completion retention with projection so completed occurrences stay completed for intervals exceeding 1,000 days. See [server.js](server.js#L55).
+
+### Regression tests
+
+- [ ] Add a repeatable test command covering persistence failures, offline recovery, concurrent edits and recurrence movement. Include month ends, leap years, daylight saving changes and custom intervals.
+
+## Medium priority
+
+### Task editing and validation
+
+- [ ] Validate task IDs, names, dates, priorities, estimates, recurrence rules, intervals and completion history on the server. Reject invalid submissions before writing and verify existing records still load.
+- [ ] Use collision-resistant IDs for new tasks and clones. Preserve existing IDs and test simultaneous creation.
+- [ ] Route Ctrl/Cmd+Enter through native form validation. Verify required fields and numeric constraints match Save Task. See [App.jsx](src/App.jsx#L875).
+- [ ] Add confirmation or undo for deletion and make the scope of recurring series deletion explicit.
+- [ ] Compute bulk changes outside the React state updater and remove the timed save delay. Verify one clone per intended occurrence under Strict Mode. See [App.jsx](src/App.jsx#L343).
+- [ ] Save only tasks whose dates changed during rollover. Verify tasks already due today receive no extra writes.
+
+### Storage and deployment
+
+- [ ] Run cleanup on a controlled schedule and avoid scanning the database on static asset requests. See [server.js](server.js#L85).
+- [ ] Track completion dates for one-time tasks and define retention for older records. Verify a task completed today with an old due date survives cleanup.
+- [ ] Reduce synchronous file operations and serialize updates if introducing asynchronous writes. Verify concurrent saves preserve both changes.
+- [ ] Commit a dependency lockfile and use reproducible installs in both Docker stages.
+- [ ] Add a `.dockerignore` excluding data, Git metadata, dependencies and build output. Verify the image builds with those exclusions.
+- [ ] Run the container as a non-root user and verify write access to a disposable data mount.
+- [ ] Add a health check that avoids triggering database cleanup.
+- [ ] Document trusted-network deployment and add access controls before expanding access. Document new endpoints and configuration changes in the README.
+
+### Maintainability and navigation
+
+- [ ] Extract date, recurrence and sorting functions, task API calls and synchronization logic. Verify behavior against the regression tests. See [App.jsx](src/App.jsx#L20).
+- [ ] Split the board, day columns, cards, editor and print sheet into components. Verify keyboard entry, sorting, Info exclusion from totals and tomorrow defaults.
+- [ ] Add previous and next arrows to the board and verify navigation across month and year boundaries.
+- [ ] Add an All Tasks view sorted by due date. Show only the next occurrence of each recurring series.
+
+## Normal priority
+
+- [ ] Add a print option to place Info tasks on a separate page.
+- [ ] Add a print option to hide completed tasks.
+- [ ] Support optional color printing and retain the monochrome default.
+- [ ] Associate labels with inputs, name icon buttons and verify keyboard focus in dialogs.
+- [ ] Verify mobile scrolling, editing and date movement on narrow screens.
+
+## Future consideration
+
+- [ ] Evaluate SQLite if storage volume or concurrent use grows. Check migration and restore behavior using a disposable copy of representative JSON data.
