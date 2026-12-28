@@ -1,2 +1,4 @@
 #ignore data file
 data/
+node_modules/
+dist/

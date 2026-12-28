@@ -1,0 +1,14 @@
+# Send only the inputs used by the two stages. Excludes data/, .git/,
+# node_modules/, dist/, local settings, tests and editor files by default.
+**
+!package.json
+!package-lock.json
+!index.html
+!postcss.config.js
+!tailwind.config.js
+!vite.config.js
+!src/
+!src/**
+!server.js
+!task-store.js
+!task-validation.js

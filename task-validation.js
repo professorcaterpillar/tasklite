@@ -34,6 +34,7 @@ function validateTask(task) {
   if (Object.hasOwn(task, 'completed') && typeof task.completed !== 'boolean') {
     return 'Expected a boolean completion flag';
   }
+  if (Object.hasOwn(task, 'completedOn') && !validDate(task.completedOn)) return 'Invalid completion date';
   if (Object.hasOwn(task, 'notes') && typeof task.notes !== 'string') return 'Expected text notes';
   for (const field of ['completedDates', 'skippedDates']) {
     if (!Object.hasOwn(task, field)) continue;
@@ -54,4 +55,4 @@ function validateTask(task) {
   return null;
 }
 
-module.exports = { validateTask, validId };
+module.exports = { validateTask, validId, validDate };

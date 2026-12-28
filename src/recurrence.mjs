@@ -104,7 +104,12 @@ export function moveOccurrence(task, originalDate, destination) {
 }
 
 export function toggleOccurrence(task, date, field = 'completedDates') {
-  if (!isSeries(task)) return { ...task, completed: !task.completed };
+  if (!isSeries(task)) {
+    const updated = { ...task, completed: !task.completed };
+    if (updated.completed) updated.completedOn = new Date().toISOString().slice(0, 10);
+    else delete updated.completedOn;
+    return updated;
+  }
   const dates = task[field] || [];
   return {
     ...task,

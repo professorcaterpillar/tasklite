@@ -9,8 +9,8 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 - [x] Distinguish a missing database from an unreadable or malformed file. Block writes after a read failure and verify the original bytes survive a subsequent save. See [task-store.js](task-store.js#L5).
 - [x] Write to a temporary file in the same directory and atomically replace the database. Interrupt a save and verify the previous file remains readable.
 - [x] Rotate backups and test restoring a previous version.
-- [x] Return an HTTP error when persistence fails. Simulate a failed write for both POST and DELETE and check the response. See [server.js](server.js#L34).
-- [x] Check HTTP status and network errors on every mutation, including rollover. Show failed changes and allow retry without losing the edit. See [taskSync.mjs](src/taskSync.mjs#L66).
+- [x] Return an HTTP error when persistence fails. Simulate a failed write for both POST and DELETE and check the response. See [server.js](server.js#L71).
+- [x] Check HTTP status and network errors on every mutation, including rollover. Show failed changes and allow retry without losing the edit. See [taskSync.mjs](src/taskSync.mjs#L72).
 
 ### Keep browser and server data consistent
 
@@ -21,7 +21,7 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 ### Preserve recurring work
 
-- [x] Support moving one occurrence and explicitly editing the whole series. Verify drag, mobile arrows and Move Forward preserve future dates when postponing a single occurrence. See [App.jsx](src/App.jsx#L114).
+- [x] Support moving one occurrence and explicitly editing the whole series. Verify drag, mobile arrows and Move Forward preserve future dates when postponing a single occurrence. See [App.jsx](src/App.jsx#L115).
 - [x] Define how multiple overdue occurrences and tasks already scheduled tomorrow should carry forward. Verify the resulting task count and distinguish deferred, skipped and completed occurrences.
 - [x] Fix overdue projection for long intervals. Verify a task repeating every 30 days remains visible on days 22 through 29 if unfinished. See [recurrence.mjs](src/recurrence.mjs#L63).
 - [x] Align completion retention with projection so completed occurrences stay completed for intervals exceeding 1,000 days. See [server.js](server.js#L13).
@@ -43,14 +43,14 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 ### Storage and deployment
 
-- [ ] Run cleanup on a controlled schedule and avoid scanning the database on static asset requests. See [server.js](server.js#L37).
-- [ ] Track completion dates for one-time tasks and define retention for older records. Verify a task completed today with an old due date survives cleanup.
-- [ ] Reduce synchronous file operations and serialize updates if introducing asynchronous writes. Verify concurrent saves preserve both changes.
-- [ ] Commit a dependency lockfile and use reproducible installs in both Docker stages.
-- [ ] Add a `.dockerignore` excluding data, Git metadata, dependencies and build output. Verify the image builds with those exclusions.
-- [ ] Run the container as a non-root user and verify write access to a disposable data mount.
-- [ ] Add a health check that avoids triggering database cleanup.
-- [ ] Document trusted-network deployment and add access controls before expanding access. Document new endpoints and configuration changes in the README.
+- [x] Run cleanup on a controlled schedule and avoid scanning the database on static asset requests. See [server.js](server.js#L13).
+- [x] Track completion dates for one-time tasks and define retention for older records. Verify a task completed today with an old due date survives cleanup.
+- [x] Reduce synchronous file operations and serialize updates if introducing asynchronous writes. Verify concurrent saves preserve both changes.
+- [x] Commit a dependency lockfile and use reproducible installs in both Docker stages.
+- [x] Add a `.dockerignore` excluding data, Git metadata, dependencies and build output. Verify the image builds with those exclusions.
+- [x] Run the container as a non-root user and verify write access to a disposable data mount.
+- [x] Add a health check that avoids triggering database cleanup.
+- [x] Document trusted-network deployment and add access controls before expanding access. Document new endpoints and configuration changes in the README.
 
 ### Maintainability and navigation
 

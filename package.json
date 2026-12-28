@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test",
+    "test:container": "sh scripts/test-container.sh",
     "start": "node server.js"
   },
   "dependencies": {

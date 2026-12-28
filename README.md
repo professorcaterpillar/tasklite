@@ -47,15 +47,68 @@ Simple interface, supports mobile (ish), along with the main requirements I had:
 - Hide completed items on the printed sheet
 - Color for the print sheet might be nice, but I don't have a color printer, so I don't really care
 
-Yes, this is 100% vibe-coded from Gemini as I am *not* a webdev by any stretch of the imagination.  Currently have it set up for building via docker and it will create its own data file to act as a database.  ***There is no authentication or security of any kind***, so I wouldn't go sticking this out on the open internet.  This was built to live in my cluster to help with my work, so please feel free to mutate/change/fork/add/merge/pull/whatever and I'll look at potentially adding it into this repo.
+## Development deployment
 
-To build, stick everything in a folder and run `docker compose up -d --build` and hopefully it'll work.  I'll keep adding features and updating as I think of things.
+TaskLite is a shared, single-user board. Anyone with access can read, change
+and delete every task. The Compose configuration publishes only
+`127.0.0.1:3000`. Keep it local to a trusted development machine. For access
+from another device, put an authenticated HTTPS reverse proxy on the host,
+restrict it to authorized users on a trusted network, and protect both the
+board and all API routes. Keep the backend port private.
+
+To start a fresh development instance on Linux, run these commands as your
+regular user from a disposable checkout.
+
+```sh
+mkdir -p ./data
+TASK_UID="$(id -u)" TASK_GID="$(id -g)" docker compose up -d --build
+docker compose ps
+curl --fail http://127.0.0.1:3000/health
+```
+
+Both Docker stages install from `package-lock.json` with `npm ci`. The runtime
+omits development dependencies and runs as the image's `node` user (1000:1000).
+Compose accepts optional `TASK_UID` and `TASK_GID` to match the owner of
+`./data`. Use positive, non-root values. Create that directory before starting
+Compose. The server needs to traverse the directory, read any existing files,
+and create and rename files there. New files have mode 0600. Before upgrading
+an existing development mount, back it up and check ownership of the directory,
+primary file and backups. Compose refuses to create a missing bind directory.
+
+For direct Node runs, `npm start` listens on `BIND_ADDRESS` (default
+`127.0.0.1`) and `PORT` (default `3000`). The image listens on all container
+interfaces so Compose can reach it through the localhost mapping. The Compose
+port mapping assumes internal port 3000.
+
+`GET /health` returns HTTP 200 with `{ "status": "ok" }` when the web server
+responds. It checks liveness only and never opens task files. Docker probes
+every 30 seconds, allows five seconds per probe and marks the container
+unhealthy after three consecutive failures following the startup grace period.
+
+Run `npm run test:container` with a local development Docker engine to build
+the image, check its health and verify task and backup writes as a non-root
+user on a fresh tmpfs. The test uses an isolated container with no published
+ports. It leaves the workspace data directory alone.
 
 ## Task storage and recovery
 
 The server saves tasks in `data/tasks.json`. Each replacement keeps the previous file as
 `tasks.json.bak.1` and rotates older copies through `.bak.2` and `.bak.3` in the same directory.
 These versions share the same disk and can rotate several times during a bulk move.
+
+One Node process must own each data directory. Within that process, API reads,
+writes and maintenance use the same queue. Each update reads the latest state,
+checks the original task and completes the atomic replacement before the next
+operation starts. Run one replica per directory.
+
+Cleanup runs once on startup and every 24 hours after that. A completed one-time
+task with a valid `completedOn` date expires when its completion date is more
+than seven calendar days old in UTC. The browser records the completion day
+as YYYY-MM-DD, including while offline. The server supplies it for a new
+completion when omitted. Reopening clears the date. The next completion starts
+a fresh retention period. Older completed records with no reliable completion
+date are retained until explicitly deleted or reopened and completed again.
+Recurring completion, skip and move history is retained for the series lifetime.
 
 If the server cannot read or save the database, the tasks API returns HTTP 500.
 If a backup exists and the primary file is missing, the server waits for recovery.
@@ -123,13 +176,17 @@ An invalid submission returns HTTP 400 with an `error` message. When the
 server rejects a queued draft, review the two copies before discarding
 pending changes for that task. Other tasks stay in the queue.
 
+For a completed one-time task, `completedOn` is the UTC calendar date
+(`YYYY-MM-DD`). The API checks this date, preserves it on later edits, and
+clears it on reopening. A malformed completion date returns HTTP 400.
+
 Writes return `{ "success": true }` when saved or when retrying an already
 applied change. A stale write returns HTTP 409 with the current task in
 `current`, or `null` if it was deleted. Refresh older tabs after upgrading.
 
 ## Development and regression tests
 
-Use Node.js 22 or newer and run `npm install` to install project dependencies,
+Use Node.js 22 or newer and run `npm ci` to install project dependencies,
 including jsdom for board interactions. Run `npm test` for the full suite and
 `npm run build` for the production frontend build. Tests use temporary files,
 an ephemeral loopback server, and simulated browser storage and events.

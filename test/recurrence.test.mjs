@@ -109,3 +109,14 @@ test('custom daily and weekly intervals span both daylight saving transitions', 
     assert.equal(project({ ...series, dueDate: start, recurrence: 'weekdays' }, addDays(start, 2)).length, 1);
   }
 });
+
+test('one-time completion records the UTC day, reopening clears it and recurring work uses occurrence history', () => {
+  const once = { id: 'old', dueDate: '2000-01-01', recurrence: 'none', completed: false };
+  const before = new Date().toISOString().slice(0, 10);
+  const done = toggleOccurrence(once, once.dueDate);
+  const after = new Date().toISOString().slice(0, 10);
+  assert.ok([before, after].includes(done.completedOn));
+  assert.equal(done.completed, true);
+  assert.deepEqual(toggleOccurrence(done, once.dueDate), once);
+  assert.equal(Object.hasOwn(toggleOccurrence(series, today), 'completedOn'), false);
+});

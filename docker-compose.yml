@@ -1,11 +1,14 @@
-version: '3.8'
-
 services:
   task-tracker:
     build: .
+    user: "${TASK_UID:-1000}:${TASK_GID:-1000}"
     container_name: local-task-tracker
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
-      - ./data:/app/data
+      - type: bind
+        source: ./data
+        target: /app/data
+        bind:
+          create_host_path: false
