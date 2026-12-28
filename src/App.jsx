@@ -1,6 +1,7 @@
 import {
   addDays, getProjectedTasksForColumn, isSeries, moveForward, moveOccurrence, toggleOccurrence
 } from './recurrence.mjs';
+import { createTaskId } from './taskSync.mjs';
 import { useTasks } from './useTasks';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
@@ -138,7 +139,7 @@ export default function App() {
   }
 
   const saveTask = async (taskData) => {
-    const id = taskData.id || Date.now().toString();
+    const id = taskData.id ?? createTaskId();
     const cleanedData = {
         ...taskData,
         id,
@@ -229,15 +230,21 @@ export default function App() {
       {conflict && (
         <div role="alertdialog" aria-modal="true" aria-labelledby="conflict-title" className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-4 print:hidden">
           <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-amber-400 bg-slate-900 p-5 shadow-lg">
-            <h2 id="conflict-title" className="text-lg font-bold">This task changed elsewhere</h2>
-            <p className="mt-2 text-sm">Choose which version to keep. This applies to all pending changes for this task.</p>
+            <h2 id="conflict-title" className="text-lg font-bold">{conflict.validationError ? 'Task rejected' : 'This task changed elsewhere'}</h2>
+            <p className="mt-2 text-sm">
+              {conflict.validationError || 'Choose which version to keep.'} This applies to all pending changes for this task.
+            </p>
             <TaskVersion title="Server" task={conflict.current} />
             <TaskVersion title="This browser" task={conflict.draft} />
             <div className="mt-4 flex flex-wrap gap-3">
-              <button autoFocus onClick={() => resolve(false)} className="rounded bg-blue-600 px-3 py-2">Use server version</button>
-              <button onClick={() => resolve(true)} className="rounded border border-slate-500 px-3 py-2">
-                {!conflict.draft ? 'Confirm deletion' : !conflict.current ? 'Restore my task' : 'Replace server version'}
+              <button autoFocus onClick={() => resolve(false)} className="rounded bg-blue-600 px-3 py-2">
+                {conflict.validationError ? 'Discard pending changes for this task' : 'Use server version'}
               </button>
+              {!conflict.validationError && (
+                <button onClick={() => resolve(true)} className="rounded border border-slate-500 px-3 py-2">
+                  {!conflict.draft ? 'Confirm deletion' : !conflict.current ? 'Restore my task' : 'Replace server version'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -592,15 +599,22 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    const cleanedData = {
+  function handleSubmit(event) {
+    event.preventDefault();
+    onSave({
       ...formData,
-      timeEstimate: Math.max(0, parseFloat(formData.timeEstimate) || 0),
-      recurrenceInterval: Math.max(1, parseInt(formData.recurrenceInterval, 10) || 1)
-    };
-    onSave(cleanedData);
-  };
+      name: formData.name.trim(),
+      timeEstimate: Number(formData.timeEstimate),
+      recurrenceInterval: Number(event.currentTarget.elements.recurrenceInterval?.value ?? 1)
+    });
+  }
+
+  function confirmDelete() {
+    const scope = isSeries(task)
+      ? 'Delete the entire series “' + task.name + '”, including all occurrences and completion history?'
+      : 'Delete the task “' + task.name + '”?';
+    if (window.confirm(scope)) onDelete();
+  }
 
   return (
     <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center items-center p-4 z-50">
@@ -616,7 +630,8 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
           onSubmit={handleSubmit} 
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-              handleSubmit(e);
+              e.preventDefault();
+              if (!e.repeat) e.currentTarget.requestSubmit();
             }
           }}
           className="p-5 space-y-4"
@@ -630,6 +645,8 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
             <input 
               ref={inputRef}
               required
+              pattern=".*\S.*"
+              title="Enter a task name containing at least one non-space character"
               name="name"
               value={formData.name}
               onChange={handleChange}
@@ -690,6 +707,8 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
               <input 
                 type="date"
                 required
+                min="0001-01-01"
+                max="9999-12-31"
                 name="dueDate"
                 value={formData.dueDate}
                 onChange={handleChange}
@@ -722,9 +741,12 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
                   <span className="text-sm text-slate-400">Every</span>
                   <input 
                     type="number" 
-                    min="1" 
+                    required
+                    min="1"
+                    step="1"
+                    max={Number.MAX_SAFE_INTEGER}
                     name="recurrenceInterval" 
-                    value={formData.recurrenceInterval || 1} 
+                    value={formData.recurrenceInterval ?? 1}
                     onChange={handleChange}
                     className="w-16 bg-slate-900 border border-slate-700 text-slate-100 rounded-lg px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-center"
                   />
@@ -740,7 +762,7 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
             {formData.id ? (
               <button 
                 type="button"
-                onClick={() => onDelete(formData.id)}
+                onClick={confirmDelete}
                 className="text-red-400 text-sm font-medium hover:text-red-300 hover:bg-red-900/30 px-3 py-1.5 rounded-lg transition-colors"
               >
                 {isSeries(task) ? 'Delete series' : 'Delete Task'}

@@ -11,7 +11,7 @@ FROM node:22-alpine
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --only=production
-COPY server.js task-store.js ./
+COPY server.js task-store.js task-validation.js ./
 COPY --from=builder /app/dist ./dist
 
 VOLUME /app/data

@@ -34,12 +34,12 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 ### Task editing and validation
 
-- [ ] Validate task IDs, names, dates, priorities, estimates, recurrence rules, intervals and completion history on the server. Reject invalid submissions before writing and verify existing records still load.
-- [ ] Use collision-resistant IDs for new tasks and clones. Preserve existing IDs and test simultaneous creation.
-- [ ] Route Ctrl/Cmd+Enter through native form validation. Verify required fields and numeric constraints match Save Task. See [App.jsx](src/App.jsx#L617).
-- [ ] Add confirmation or undo for deletion and make the scope of recurring series deletion explicit.
-- [ ] Compute bulk changes outside the React state updater and remove the timed save delay. Verify one clone per intended occurrence under Strict Mode. See [App.jsx](src/App.jsx#L114).
-- [ ] Save only tasks whose dates changed during rollover. Verify tasks already due today receive no extra writes.
+- [x] Validate task IDs, names, dates, priorities, estimates, recurrence rules, intervals and completion history on the server. Reject invalid submissions before writing and verify existing records still load.
+- [x] Use collision-resistant IDs for new tasks and clones. Preserve existing IDs and test simultaneous creation. Move Forward keeps the original series ID and records moved dates without creating clones.
+- [x] Route Ctrl/Cmd+Enter through native form validation. Verify required fields and numeric constraints match Save Task. See [App.jsx](src/App.jsx#L634).
+- [x] Add confirmation or undo for deletion and make the scope of recurring series deletion explicit.
+- [x] Compute bulk changes outside the React state updater and remove the timed save delay. Verified one immediate write per changed series under Strict Mode, with one entry per open occurrence and no duplicates. See [App.jsx](src/App.jsx#L115).
+- [x] Save only tasks whose dates changed during rollover. Verify tasks already due today receive no extra writes. See [taskSync.mjs](src/taskSync.mjs#L119).
 
 ### Storage and deployment
 

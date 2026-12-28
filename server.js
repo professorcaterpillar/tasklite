@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { isDeepStrictEqual } = require('node:util');
 const { readTasks, saveTasks } = require('./task-store');
+const { validateTask, validId } = require('./task-validation');
 
 function addDays(dateStr, days) {
   const d = new Date(dateStr + 'T12:00:00');
@@ -44,11 +45,15 @@ function createApp(dataDir) {
       const base = req.body?.base ?? null;
       const next = deleting ? null : (req.body?.id ? req.body : req.body?.task);
       const id = deleting ? req.params.id : next?.id;
-      if (!id || (base && base.id !== id)) {
+      if (!validId(id) || (base !== null && base.id !== id)) {
         return res.status(400).json({ error: 'Expected matching task IDs' });
       }
       const index = cleaned.findIndex(task => task.id === id);
       const current = cleaned[index] ?? null;
+      if (!deleting) {
+        const error = validateTask(next);
+        if (error) return res.status(400).json({ error, current });
+      }
       // A lost response can cause the same write to arrive twice.
       if (isDeepStrictEqual(current, next)) {
         if (cleaned !== tasks) saveTasks(file, cleaned, raw);

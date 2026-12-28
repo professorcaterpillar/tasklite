@@ -1,6 +1,6 @@
 import { test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
-import { enqueue, flush, pull, readState, resolveConflict, storageKey } from '../src/taskSync.mjs';
+import { createTaskId, enqueue, flush, pull, readState, resolveConflict, storageKey } from '../src/taskSync.mjs';
 
 const today = '2026-12-28';
 const first = { id: 'a', name: 'one' };
@@ -130,4 +130,68 @@ test('legacy browser-only tasks are submitted as creates and never used as a sta
   globalThis.fetch = ok;
   await upload();
   assert.deepEqual(readState(), { tasks: [first], pending: [] });
+});
+
+test('concurrent creates with the same timestamp keep distinct IDs in storage and on upload', async () => {
+  const now = Date.now;
+  Date.now = () => 1700000000000;
+  try {
+    const creates = Array.from({ length: 100 }, () => ({ ...first, id: createTaskId() }));
+    await Promise.all(creates.map(task => enqueue([{ base: null, task }])));
+    const ids = new Set(creates.map(task => task.id));
+    assert.equal(ids.size, creates.length);
+    assert.equal(readState().tasks.length, creates.length);
+    const written = [];
+    globalThis.fetch = async (_, options) => {
+      const { base, task } = JSON.parse(options.body);
+      assert.equal(base, null);
+      written.push(task.id);
+      return ok();
+    };
+    await upload();
+    assert.equal(written.length, ids.size);
+    assert.deepEqual(new Set(written), ids);
+  } finally {
+    Date.now = now;
+  }
+});
+
+test('rollover sends only changed dates and a second poll sends nothing extra', async () => {
+  const overdue = { ...first, recurrence: 'none', dueDate: '2020-01-01' };
+  const dueToday = { ...second, recurrence: 'none', dueDate: today };
+  const finished = { ...overdue, id: 'c', completed: true };
+  const later = { ...overdue, id: 'd', dueDate: '2032-06-02' };
+  const repeating = { ...overdue, id: 'e', recurrence: 'weekly' };
+  const tasks = [overdue, dueToday, finished, later, repeating];
+  const requests = [];
+  globalThis.fetch = async (_, options) => {
+    if (!options.method) return Response.json(tasks);
+    const change = JSON.parse(options.body);
+    requests.push(change);
+    tasks[0] = change.task;
+    return ok();
+  };
+  await refresh();
+  assert.deepEqual(readState().tasks.slice(1), [dueToday, finished, later, repeating]);
+  await upload();
+  await refresh();
+  await upload();
+  assert.deepEqual(requests, [{ base: overdue, task: { ...overdue, dueDate: today } }]);
+});
+
+test('discarding a rejected offline edit restores the server copy and keeps other pending work', async () => {
+  await refresh();
+  const invalid = { ...first, name: ' ' };
+  const other = { ...second, name: 'updated' };
+  await enqueue([{ base: first, task: invalid }, { base: second, task: other }]);
+  globalThis.fetch = async () => Response.json({ error: 'Invalid name', current: first }, { status: 400 });
+  const rejected = await upload();
+  assert.equal(rejected.validationError, 'Invalid name');
+  assert.deepEqual(rejected.draft, invalid);
+  await resolveConflict(rejected, false);
+  assert.deepEqual(readState().tasks, [first, other]);
+  assert.deepEqual(readState().pending, [{ base: second, task: other }]);
+  globalThis.fetch = ok;
+  await upload();
+  assert.deepEqual(readState().pending, []);
 });

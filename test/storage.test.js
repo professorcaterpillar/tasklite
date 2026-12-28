@@ -6,6 +6,10 @@ const path = require('node:path');
 const { once } = require('node:events');
 const { createApp } = require('../server');
 
+function example(name) {
+  return { id: 'a', name, dueDate: '2032-02-29', priority: 'Medium', timeEstimate: 1 };
+}
+
 async function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasklite-'));
   const file = path.join(dir, 'tasks.json');
@@ -26,15 +30,71 @@ async function fixture(t) {
     if (response.ok) base = task;
     return response;
   }
-  const post = name => write({ id: 'a', name });
+  const post = name => write(example(name));
   const remove = () => write(null);
   const get = () => fetch(url);
-  return { dir, file, post, remove, get, write };
+  return { dir, file, post, remove, get, write, url };
 }
+
+test('legacy records load unchanged and invalid requests leave the file and backups untouched', async t => {
+  const { file, dir, get, write, url } = await fixture(t);
+  const legacy = { ...example('Existing'), id: '1700000000000', recurrence: 'weekly' };
+  const raw = JSON.stringify([legacy]);
+  fs.writeFileSync(file, raw);
+  assert.deepEqual(await (await get()).json(), [legacy]);
+  const invalid = {
+    id: [null, 123, '', 'a/b', 'a b', '../tasks'],
+    name: [null, 3, '', '   ', {}],
+    dueDate: [null, '2031-02-29', '2032-04-31', '2032-1-1', '0000-01-01', 'bad'],
+    priority: ['Urgent', null, []],
+    timeEstimate: [-1, '1', null, 0.001],
+    recurrence: ['biweekly', 5, null],
+    recurrenceInterval: [-1, 0, 1.5, '2', null],
+    completed: [1, 'true'], notes: [{}],
+    completedDates: [null, '2030-01-01', ['2030-02-29'], ['2030-01-01', '2030-01-01']],
+    skippedDates: [['invalid'], {}],
+    deferredDates: [[], { 'bad': '2032-01-01' }, { '2032-01-01': '2031-02-29' }]
+  };
+  for (const [field, values] of Object.entries(invalid)) {
+    for (const value of values) {
+      const response = await write({ ...example('bad'), [field]: value }, null);
+      assert.equal(response.status, 400, field + ' ' + JSON.stringify(value));
+      assert.ok((await response.json()).error);
+    }
+  }
+  for (const field of ['id', 'name', 'dueDate', 'priority', 'timeEstimate']) {
+    const missing = example('missing');
+    delete missing[field];
+    assert.equal((await write(missing)).status, 400);
+  }
+  const dates = ['2032-02-29'];
+  assert.equal((await write({ ...legacy, completedDates: dates, skippedDates: dates }, legacy)).status, 400);
+  assert.equal((await write({ ...legacy, name: '  ' }, legacy)).status, 400);
+  assert.equal((await fetch(url + '/bad%20id', { method: 'DELETE' })).status, 400);
+  assert.deepEqual(fs.readdirSync(dir), ['tasks.json']);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  const edited = { ...legacy, name: 'Updated', timeEstimate: 0.29, completedDates: dates };
+  assert.equal((await write(edited, legacy)).status, 200);
+  assert.deepEqual(await (await get()).json(), [edited]);
+});
+
+test('simultaneous creates are persisted without changing the original timestamp ID', async t => {
+  const { write, get } = await fixture(t);
+  const { createTaskId } = await import('../src/taskSync.mjs');
+  const original = { ...example('Original'), id: '1700000000000' };
+  assert.equal((await write(original, null)).status, 200);
+  const group = Array.from({ length: 12 }, () => ({ ...example('Same name'), id: createTaskId() }));
+  const results = await Promise.all(group.map(task => write(task, null)));
+  assert.ok(results.every(response => response.status === 200));
+  const saved = await (await get()).json();
+  assert.equal(saved.length, group.length + 1);
+  assert.deepEqual(saved[0], original);
+  assert.deepEqual(new Set(saved.slice(1).map(task => task.id)), new Set(group.map(task => task.id)));
+});
 
 test('stale updates and deletes cannot overwrite completion or resurrect a removed task', async t => {
   const { write, get } = await fixture(t);
-  const original = { id: 'a', name: 'original', completed: false };
+  const original = { ...example('original'), completed: false };
   const completed = { ...original, completed: true };
   const draft = { ...original, name: 'stale edit' };
   assert.equal((await write(original)).status, 200);
@@ -120,11 +180,11 @@ test('interrupted replacement fails POST and DELETE and leaves the previous file
     assert.deepEqual(await response.json(), { error: 'Task storage unavailable' });
   }
   assert.deepEqual(attempts, [
-    { dir, tasks: [{ id: 'a', name: 'third' }] },
+    { dir, tasks: [example('third')] },
     { dir, tasks: [] }
   ]);
   assert.deepEqual(fs.readFileSync(file), before);
-  assert.deepEqual(await (await get()).json(), [{ id: 'a', name: 'second' }]);
+  assert.deepEqual(await (await get()).json(), [example('second')]);
   assert.equal(fs.readdirSync(dir).some(name => name.endsWith('.tmp')), false);
   assert.equal(JSON.parse(fs.readFileSync(file + '.bak.2'))[0].name, 'first');
 });
@@ -161,5 +221,5 @@ test('rotate three versions and restore a previous task list after deletion', as
   fs.unlinkSync(file);
   assert.equal((await post('replacement')).status, 500);
   fs.copyFileSync(file + '.bak.2', file);
-  assert.deepEqual(await (await get()).json(), [{ id: 'a', name: 'three' }]);
+  assert.deepEqual(await (await get()).json(), [example('three')]);
 });

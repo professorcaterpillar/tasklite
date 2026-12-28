@@ -8,7 +8,7 @@ Simple interface, supports mobile (ish), along with the main requirements I had:
 - High/Medium/Low/Info prioritization
 - Quick entry via keyboard shortcuts:
     - `N` opens new task creation
-    - `Ctrl+enter` saves the currently open task
+    - `Ctrl+Enter` or `Cmd+Enter` runs the same form checks as Save Task
     - `tab` will get you through the new task UI pretty quickly
 
 ## Some things that are chosen simply for my workflow:
@@ -84,10 +84,44 @@ the displayed version again before applying that choice.
 ### Tasks API
 
 - `GET /api/tasks` returns the current task array.
-- `POST /api/tasks` accepts `{ "base": null, "task": { "id": "a", "name": "Example" } }`
-  for a create. For an edit, send the complete original task in `base` and
-  the updated task with the same ID in `task`. A plain task object is treated as a create.
+- `POST /api/tasks` accepts a new task with `base` set to `null`. For an edit,
+  send the complete original task in `base` and the updated task with the same
+  ID in `task`. A plain task object is treated as a create.
 - `DELETE /api/tasks/:id` accepts JSON with the complete original task in `base`.
+
+A valid create looks like this.
+
+```json
+{
+  "base": null,
+  "task": {
+    "id": "stock_check",
+    "name": "Stock check",
+    "dueDate": "2032-02-29",
+    "priority": "Medium",
+    "timeEstimate": 0.25,
+    "recurrence": "weekly",
+    "recurrenceInterval": 2,
+    "completedDates": []
+  }
+}
+```
+
+New browser tasks use 128 random bits from Web Crypto. Existing IDs stay intact
+when editing. The API accepts IDs containing letters, digits, underscores and
+hyphens. Provide a nonblank name, a real YYYY-MM-DD date, a priority of High,
+Medium, Low or Info, and a nonnegative estimate in hours with at most two
+decimal places. The server checks these fields on writes and reads older
+records without a migration.
+
+Optional recurrence rules are `none`, `daily`, `weekly`, `monthly`, `yearly`,
+`weekdays`, `weekends`, `last_weekday` and `last_of_day`. An interval must be a
+positive safe integer. Completion and skip histories contain unique calendar
+dates with no overlap. Moved occurrences map original dates to destination dates.
+
+An invalid submission returns HTTP 400 with an `error` message. When the
+server rejects a queued draft, review the two copies before discarding
+pending changes for that task. Other tasks stay in the queue.
 
 Writes return `{ "success": true }` when saved or when retrying an already
 applied change. A stale write returns HTTP 409 with the current task in

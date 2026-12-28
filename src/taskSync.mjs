@@ -1,5 +1,11 @@
 export const storageKey = 'task_tracker_data';
 
+// getRandomValues also works when a local development server uses plain HTTP.
+export function createTaskId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 // A cache and its unsent changes must survive a refresh together, even when
 // the last task was deleted. A change keeps the exact task seen before editing.
 function readState() {
@@ -72,6 +78,13 @@ async function write(change) {
     body: JSON.stringify(change)
   });
   if (response.status === 409) return response.json();
+  if (response.status === 400) {
+    const rejected = await response.json();
+    // Retrying the same invalid draft would block every later offline edit.
+    if (Object.hasOwn(rejected, 'current')) {
+      return { current: rejected.current, validationError: rejected.error };
+    }
+  }
   if (!response.ok || (await response.json()).success !== true) {
     throw new Error('Task change was not confirmed');
   }
@@ -91,7 +104,7 @@ export async function flush(onProgress) {
       }
       const id = (first.task ?? first.base).id;
       const draft = state.tasks.find(task => task.id === id) ?? null;
-      return { id, current: conflict.current, draft, queue: JSON.stringify(state.pending) };
+      return { id, current: conflict.current, validationError: conflict.validationError, draft, queue: JSON.stringify(state.pending) };
     }
     state = await updateState(latest => {
       // Another tab may have acknowledged this request while it was in flight.
