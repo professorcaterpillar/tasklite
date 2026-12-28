@@ -31,6 +31,25 @@ Yes, this is 100% vibe-coded from Gemini as I am *not* a webdev by any stretch o
 
 To build, stick everything in a folder and run `docker compose up -d --build` and hopefully it'll work.  I'll keep adding features and updating as I think of things.
 
+## Task storage and recovery
+
+The server saves tasks in `data/tasks.json`. Each replacement keeps the previous file as
+`tasks.json.bak.1` and rotates older copies through `.bak.2` and `.bak.3` in the same directory.
+These versions share the same disk and can rotate several times during a bulk move.
+
+If the server cannot read or save the database, the tasks API returns HTTP 500.
+If a backup exists and the primary file is missing, the server waits for recovery.
+To restore a development database, stop the app, preserve a copy of the data directory,
+inspect the backups, and copy the desired version to `tasks.json`. Check that the
+server user can read the file and write to the directory before restarting.
+
+If a change fails, keep the tab open and select **Retry** after resolving the issue.
+The browser keeps pending changes in memory and resumes at the first unconfirmed request.
+Reloading the tab discards that pending list.
+
+Run `node --test test/storage.test.js` with dependencies installed to exercise
+failure handling and recovery in temporary directories.
+
 For my own reference later:
 - To list docker images: `docker images`
 - To save image to file: `docker save -o image.tar image:tag`

@@ -1,40 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const app = express();
-const PORT = process.env.PORT || 3000;
-
-const DATA_DIR = path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'tasks.json');
-
-if (!fs.existsSync(DATA_DIR)) {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  } catch (err) {
-    console.error('Failed to create data directory:', err);
-  }
-}
-
-function getTasks() {
-  if (!fs.existsSync(DATA_FILE)) {
-    return [];
-  }
-  try {
-    const raw = fs.readFileSync(DATA_FILE, 'utf8');
-    return JSON.parse(raw);
-  } catch (err) {
-    console.error('Failed to parse database file. Resetting.', err);
-    return [];
-  }
-}
-
-function saveTasks(tasks) {
-  try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(tasks, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Failed to save tasks to file:', err);
-  }
-}
+const { readTasks, saveTasks } = require('./task-store');
 
 function addDays(dateStr, days) {
   const d = new Date(dateStr + 'T12:00:00');
@@ -42,8 +9,7 @@ function addDays(dateStr, days) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function runDatabaseMaintenance() {
-  const tasks = getTasks();
+function runDatabaseMaintenance(tasks) {
   const today = new Date();
   
   // Note: This runs in Docker's UTC time, which is fine because we are only
@@ -77,55 +43,63 @@ function runDatabaseMaintenance() {
     return updated;
   });
 
-  if (databaseChanged) {
-    saveTasks(cleanedTasks);
-  }
+  return databaseChanged ? cleanedTasks : tasks;
 }
 
-app.use(express.json());
+function createApp(dataDir) {
+  const app = express();
+  const file = path.join(dataDir, 'tasks.json');
+  fs.mkdirSync(dataDir, { recursive: true });
+  app.use(express.json());
 
-app.use((req, res, next) => {
-  try {
-    runDatabaseMaintenance();
-  } catch (e) {
-    console.error("Database maintenance error:", e);
+  // Keep the read, maintenance and mutation in one synchronous operation.
+  function taskRequest(mutate) {
+    return (req, res) => {
+      try {
+        const { tasks, raw } = readTasks(file);
+        const cleaned = runDatabaseMaintenance(tasks);
+        if (mutate) {
+          const updated = mutate(cleaned, req);
+          saveTasks(file, updated, raw);
+          return res.json({ success: true });
+        }
+        if (cleaned !== tasks) saveTasks(file, cleaned, raw);
+        res.json(cleaned);
+      } catch (error) {
+        console.error('Task storage failure:', error.code || error.name);
+        res.status(500).json({ error: 'Task storage unavailable' });
+      }
+    };
   }
-  next();
-});
 
-app.get('/api/tasks', (req, res) => {
-  res.json(getTasks());
-});
+  app.get('/api/tasks', taskRequest());
+  app.post('/api/tasks', (req, res, next) => {
+    if (!req.body || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'Expected a task object' });
+    }
+    next();
+  }, taskRequest((tasks, req) => {
+    const index = tasks.findIndex(task => task.id === req.body.id);
+    if (index === -1) tasks.push(req.body);
+    else tasks[index] = req.body;
+    return tasks;
+  }));
+  app.delete('/api/tasks/:id', taskRequest((tasks, req) =>
+    tasks.filter(task => task.id !== req.params.id)
+  ));
 
-app.post('/api/tasks', (req, res) => {
-  const task = req.body;
-  const tasks = getTasks();
-  
-  const index = tasks.findIndex(t => t.id === task.id);
-  if (index !== -1) {
-    tasks[index] = task;
-  } else {
-    tasks.push(task);
-  }
-  
-  saveTasks(tasks);
-  res.json({ success: true });
-});
+  app.use(express.static(path.join(__dirname, 'dist')));
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+  });
+  return app;
+}
 
-app.delete('/api/tasks/:id', (req, res) => {
-  const { id } = req.params;
-  let tasks = getTasks();
-  tasks = tasks.filter(t => t.id !== id);
-  saveTasks(tasks);
-  res.json({ success: true });
-});
+if (require.main === module) {
+  const port = process.env.PORT || 3000;
+  createApp(path.join(__dirname, 'data')).listen(port, '0.0.0.0', () => {
+    console.log(`Task Tracker running locally at http://0.0.0.0:${port}`);
+  });
+}
 
-app.use(express.static(path.join(__dirname, 'dist')));
-
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
-});
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Task Tracker running locally at http://0.0.0.0:${PORT}`);
-});
+module.exports = { createApp };

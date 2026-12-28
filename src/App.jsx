@@ -1,3 +1,4 @@
+import { useTasks } from './useTasks';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Plus, 
@@ -203,9 +204,6 @@ const sortTaskHierarchy = (a, b) => {
 };
 
 export default function App() {
-  const [tasks, setTasks] = useState([]);
-  const [useServer, setUseServer] = useState(true);
-  
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
@@ -218,11 +216,14 @@ export default function App() {
   const columns = getColumns(boardStartDate);
   const todayStr = getTodayStr();
 
+  const { tasks, saveTasks, deleteTask, saving, failure, retry, offline, loadError, loading } = useTasks(todayStr);
+  const blocked = loading || saving || !!failure;
+
   // Keyboard Shortcuts (N for New Task)
   useEffect(() => {
     const handleKeyDown = (e) => {
       const isInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
-      if (!isInput && (e.key === 'n' || e.key === 'N') && !isModalOpen) {
+      if (!blocked && !isInput && (e.key === 'n' || e.key === 'N') && !isModalOpen) {
         e.preventDefault();
         setEditingTask({
           name: '', completed: false, completedDates: [], recurrence: 'none', recurrenceInterval: 1, timeEstimate: 1.0, priority: 'Medium', notes: '', dueDate: addDays(todayStr, 1) // Default to tomorrow
@@ -232,74 +233,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [todayStr, isModalOpen]);
-
-  // Fetch initial tasks (With graceful fallback to LocalStorage)
-  const fetchTasks = async () => {
-    try {
-      const res = await fetch('/api/tasks');
-      if (res.ok) {
-        const data = await res.json();
-        
-        // Process rollovers using the local browser's timezone
-        let needsBackendSync = false;
-        const processedTasks = data.map(t => {
-          if (t.recurrence === 'none' && !t.completed && t.dueDate < todayStr) {
-            needsBackendSync = true;
-            return { ...t, dueDate: todayStr };
-          }
-          return t;
-        });
-
-        setTasks(processedTasks);
-        setUseServer(true);
-
-        // Silently sync any rolled-over tasks back to the server
-        if (needsBackendSync) {
-          processedTasks.forEach(t => {
-            if (t.recurrence === 'none' && !t.completed && t.dueDate === todayStr) {
-              fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(t) });
-            }
-          });
-        }
-        return;
-      }
-    } catch (err) {
-      // Server not found, let it fall through to local storage
-    }
-    
-    setUseServer(false);
-    const localData = localStorage.getItem('task_tracker_data');
-    if (localData) {
-        const parsedData = JSON.parse(localData);
-        // Apply client-side rollover for local fallback too
-        let needsLocalSync = false;
-        const processedLocal = parsedData.map(t => {
-          if (t.recurrence === 'none' && !t.completed && t.dueDate < todayStr) {
-            needsLocalSync = true;
-            return { ...t, dueDate: todayStr };
-          }
-          return t;
-        });
-        setTasks(processedLocal);
-        if (needsLocalSync) {
-            localStorage.setItem('task_tracker_data', JSON.stringify(processedLocal));
-        }
-    }
-  };
-
-  useEffect(() => {
-    fetchTasks();
-    const interval = setInterval(fetchTasks, 10000); // Sync every 10s
-    return () => clearInterval(interval);
-  }, [todayStr]);
-
-  // Auto-save to LocalStorage ONLY if the server is offline
-  useEffect(() => {
-    if (!useServer && tasks.length > 0) {
-      localStorage.setItem('task_tracker_data', JSON.stringify(tasks));
-    }
-  }, [tasks, useServer]);
+  }, [todayStr, isModalOpen, blocked]);
 
   // Responsive column width calculation
   useEffect(() => {
@@ -316,19 +250,6 @@ export default function App() {
     return () => window.removeEventListener('resize', updateWidth);
   }, []);
 
-  const saveTaskBackend = async (updatedTask) => {
-    if (!useServer) return;
-    try {
-      await fetch('/api/tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatedTask)
-      });
-    } catch (err) {
-      console.error('Error saving task:', err);
-    }
-  };
-
   // Move Forward Button Logic
   const advanceUncompletedTasks = () => {
     const todaysProjected = getProjectedTasksForColumn(todayStr, tasks, todayStr);
@@ -336,68 +257,45 @@ export default function App() {
 
     if (uncompleted.length === 0) return;
 
-    let modifiedExisting = [];
-    let newlyCreated = [];
+    const modifiedExisting = new Map();
+    const newlyCreated = [];
     const tomorrowStr = addDays(todayStr, 1);
 
-    setTasks(prev => {
-      let nextTasks = [...prev];
-      uncompleted.forEach(instance => {
-        const baseId = instance.id;
-        const originalTaskIndex = nextTasks.findIndex(t => t.id === baseId);
-        if (originalTaskIndex === -1) return;
-        
-        const originalTask = nextTasks[originalTaskIndex];
 
-        if (!originalTask.recurrence || originalTask.recurrence === 'none') {
-          // Push standard tasks to tomorrow
-          const updated = { ...originalTask, dueDate: tomorrowStr };
-          nextTasks[originalTaskIndex] = updated;
-          
-          const existingModIndex = modifiedExisting.findIndex(t => t.id === baseId);
-          if (existingModIndex >= 0) modifiedExisting[existingModIndex] = updated;
-          else modifiedExisting.push(updated);
-        } else {
-          // For Recurring tasks: 
-          // 1. We mark today's instance as "completed" (skipped) so it stops rolling forward 
-          const dates = originalTask.completedDates || [];
-          const dateToMark = instance.instanceDate;
-          let updatedTask = originalTask;
-          if (!dates.includes(dateToMark)) {
-            updatedTask = { ...originalTask, completedDates: [...dates, dateToMark] };
-            nextTasks[originalTaskIndex] = updatedTask;
-            
-            const existingModIndex = modifiedExisting.findIndex(t => t.id === baseId);
-            if (existingModIndex >= 0) modifiedExisting[existingModIndex] = updatedTask;
-            else modifiedExisting.push(updatedTask);
-          }
-          
-          // 2. Determine if it naturally occurs tomorrow anyway. 
-          const occursTomorrow = matchesRecurrence(tomorrowStr, originalTask.recurrence, originalTask.dueDate, originalTask.recurrenceInterval || 1);
-          
-          // 3. If it doesn't naturally happen tomorrow, duplicate a 1-off task for tomorrow so it still gets done
-          if (!occursTomorrow) {
-            const clone = {
-              ...originalTask,
-              id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-              dueDate: tomorrowStr,
-              recurrence: 'none',
-              completedDates: [],
-              completed: false
-            };
-            nextTasks.push(clone);
-            newlyCreated.push(clone);
-          }
+    uncompleted.forEach(instance => {
+      const baseId = instance.id;
+      const originalTask = modifiedExisting.get(baseId) || tasks.find(t => t.id === baseId);
+      if (!originalTask) return;
+
+      if (!originalTask.recurrence || originalTask.recurrence === 'none') {
+        // Push standard tasks to tomorrow
+        const updated = { ...originalTask, dueDate: tomorrowStr };
+        modifiedExisting.set(baseId, updated);
+      } else {
+        // Mark the deferred occurrence so it stops rolling forward.
+        const dates = originalTask.completedDates || [];
+        const dateToMark = instance.instanceDate;
+        if (!dates.includes(dateToMark)) {
+          modifiedExisting.set(baseId, { ...originalTask, completedDates: [...dates, dateToMark] });
         }
-      });
-      return nextTasks;
-    });
 
-    if (useServer) {
-      setTimeout(() => {
-        [...modifiedExisting, ...newlyCreated].forEach(t => saveTaskBackend(t));
-      }, 100);
-    }
+        const occursTomorrow = matchesRecurrence(tomorrowStr, originalTask.recurrence, originalTask.dueDate, originalTask.recurrenceInterval || 1);
+
+        // If it doesn't naturally happen tomorrow, duplicate a 1-off task for tomorrow so it still gets done
+        if (!occursTomorrow) {
+          const clone = {
+            ...originalTask,
+            id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
+            dueDate: tomorrowStr,
+            recurrence: 'none',
+            completedDates: [],
+            completed: false
+          };
+          newlyCreated.push(clone);
+        }
+      }
+    });
+    saveTasks([...modifiedExisting.values(), ...newlyCreated]);
   };
 
   const handleDragStart = (e, instanceId) => {
@@ -412,8 +310,7 @@ export default function App() {
       const task = tasks.find(t => t.id === baseId);
       if (task) {
         const updatedTask = { ...task, dueDate: targetDate };
-        setTasks(prev => prev.map(t => t.id === baseId ? updatedTask : t)); // Optimistic Update
-        await saveTaskBackend(updatedTask);
+        await saveTasks([updatedTask]);
       }
     }
   };
@@ -438,8 +335,7 @@ export default function App() {
         updatedTask = { ...task, completed: !task.completed };
     }
 
-    setTasks(prev => prev.map(t => t.id === baseId ? updatedTask : t));
-    await saveTaskBackend(updatedTask);
+    await saveTasks([updatedTask]);
   };
 
   const moveTask = async (instanceId, days) => {
@@ -448,8 +344,7 @@ export default function App() {
     if (!task) return;
     
     const updatedTask = { ...task, dueDate: addDays(task.dueDate, days) };
-    setTasks(prev => prev.map(t => t.id === baseId ? updatedTask : t));
-    await saveTaskBackend(updatedTask);
+    await saveTasks([updatedTask]);
   };
 
   const saveTask = async (taskData) => {
@@ -460,20 +355,7 @@ export default function App() {
         completedDates: taskData.completedDates || []
     };
     
-    if (taskData.id) setTasks(prev => prev.map(t => t.id === id ? cleanedData : t));
-    else setTasks(prev => [...prev, cleanedData]);
-    
-    await saveTaskBackend(cleanedData);
-    setIsModalOpen(false);
-  };
-
-  const deleteTask = async (id) => {
-    setTasks(prev => prev.filter(t => t.id !== id));
-    if (useServer) {
-        try { await fetch(`/api/tasks/${id}`, { method: 'DELETE' }); } 
-        catch (err) { console.error('Error deleting task:', err); }
-    }
-    setIsModalOpen(false);
+    await saveTasks([cleanedData], () => setIsModalOpen(false));
   };
 
   const openNewTaskModal = (dateStr) => {
@@ -552,8 +434,21 @@ export default function App() {
         </table>
       </div>
 
+      {failure && (
+        <div role="alert" className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 print:hidden">
+          <div className="max-w-md rounded-xl border border-red-400 bg-slate-900 p-5 shadow-lg">
+            <p className="font-semibold break-words">Couldn’t confirm {failure.action === 'delete' ? 'deletion of' : 'changes to'} “{failure.name}”.</p>
+            <p className="my-3 text-sm">{failure.remaining} pending. Keep this tab open to retry.</p>
+            <button type="button" autoFocus onClick={retry} className="rounded bg-blue-600 px-4 py-2 text-white">Retry</button>
+          </div>
+        </div>
+      )}
+      {saving && <div role="status" className="fixed top-2 left-1/2 z-[60] rounded bg-slate-700 p-2">Saving…</div>}
+      {loading && !loadError && <div role="status" className="p-2 text-center">Loading tasks…</div>}
       {/* Screen UI */}
-      <div className="min-h-screen bg-slate-900 flex flex-col font-sans print:hidden">
+      {loadError && <div role="alert" className="bg-red-900 p-2 text-center">Couldn’t load tasks. Retrying automatically.</div>}
+      {offline && <div role="status" className="bg-amber-900 p-2 text-center">Offline. Changes are stored only in this browser.</div>}
+      <div inert={blocked ? '' : undefined} className="min-h-screen bg-slate-900 flex flex-col font-sans print:hidden">
         {/* Header */}
         <header className="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center shadow-sm sticky top-0 z-10">
           <div>
@@ -675,7 +570,7 @@ export default function App() {
             task={editingTask} 
             onSave={saveTask} 
             onClose={() => setIsModalOpen(false)} 
-            onDelete={deleteTask}
+            onDelete={() => deleteTask(editingTask, () => setIsModalOpen(false))}
           />
         )}
 
