@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const { isDeepStrictEqual } = require('node:util');
 const { readTasks, saveTasks } = require('./task-store');
 
 function addDays(dateStr, days) {
@@ -53,40 +54,46 @@ function createApp(dataDir) {
   app.use(express.json());
 
   // Keep the read, maintenance and mutation in one synchronous operation.
-  function taskRequest(mutate) {
-    return (req, res) => {
-      try {
-        const { tasks, raw } = readTasks(file);
-        const cleaned = runDatabaseMaintenance(tasks);
-        if (mutate) {
-          const updated = mutate(cleaned, req);
-          saveTasks(file, updated, raw);
-          return res.json({ success: true });
-        }
+  function taskRequest(req, res) {
+    try {
+      const { tasks, raw } = readTasks(file);
+      const cleaned = runDatabaseMaintenance(tasks);
+      if (req.method === 'GET' || req.method === 'HEAD') {
         if (cleaned !== tasks) saveTasks(file, cleaned, raw);
-        res.json(cleaned);
-      } catch (error) {
-        console.error('Task storage failure:', error.code || error.name);
-        res.status(500).json({ error: 'Task storage unavailable' });
+        return res.json(cleaned);
       }
-    };
+
+      const deleting = req.method === 'DELETE';
+      const base = req.body?.base ?? null;
+      const next = deleting ? null : (req.body?.id ? req.body : req.body?.task);
+      const id = deleting ? req.params.id : next?.id;
+      if (!id || (base && base.id !== id)) {
+        return res.status(400).json({ error: 'Expected matching task IDs' });
+      }
+      const index = cleaned.findIndex(task => task.id === id);
+      const current = cleaned[index] ?? null;
+      // A lost response can cause the same write to arrive twice.
+      if (isDeepStrictEqual(current, next)) {
+        if (cleaned !== tasks) saveTasks(file, cleaned, raw);
+        return res.json({ success: true });
+      }
+      if (!isDeepStrictEqual(current, base)) {
+        return res.status(409).json({ error: 'Task changed', current });
+      }
+      if (deleting) cleaned.splice(index, 1);
+      else if (index === -1) cleaned.push(next);
+      else cleaned[index] = next;
+      saveTasks(file, cleaned, raw);
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Task storage failure:', error.code || error.name);
+      res.status(500).json({ error: 'Task storage unavailable' });
+    }
   }
 
-  app.get('/api/tasks', taskRequest());
-  app.post('/api/tasks', (req, res, next) => {
-    if (!req.body || Array.isArray(req.body)) {
-      return res.status(400).json({ error: 'Expected a task object' });
-    }
-    next();
-  }, taskRequest((tasks, req) => {
-    const index = tasks.findIndex(task => task.id === req.body.id);
-    if (index === -1) tasks.push(req.body);
-    else tasks[index] = req.body;
-    return tasks;
-  }));
-  app.delete('/api/tasks/:id', taskRequest((tasks, req) =>
-    tasks.filter(task => task.id !== req.params.id)
-  ));
+  app.get('/api/tasks', taskRequest);
+  app.post('/api/tasks', taskRequest);
+  app.delete('/api/tasks/:id', taskRequest);
 
   app.use(express.static(path.join(__dirname, 'dist')));
   app.get('*', (req, res) => {

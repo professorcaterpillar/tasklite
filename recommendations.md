@@ -10,14 +10,14 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 - [x] Write to a temporary file in the same directory and atomically replace the database. Interrupt a save and verify the previous file remains readable.
 - [x] Rotate backups and test restoring a previous version.
 - [x] Return an HTTP error when persistence fails. Simulate a failed write for both POST and DELETE and check the response. See [server.js](server.js#L56).
-- [x] Check HTTP status and network errors on every mutation, including rollover. Show failed changes and allow retry without losing the edit. See [useTasks.js](src/useTasks.js#L5).
+- [x] Check HTTP status and network errors on every mutation, including rollover. Show failed changes and allow retry without losing the edit. See [taskSync.mjs](src/taskSync.mjs#L66).
 
 ### Keep browser and server data consistent
 
-- [ ] Show connection status and pending changes. Queue offline edits and reconcile them on reconnect before replacing browser state. Verify creates, edits and deletions survive a refresh and reconnection. See [useTasks.js](src/useTasks.js#L85).
-- [ ] Persist an empty offline list. Delete the last task and reload offline to verify it stays deleted.
-- [ ] Protect pending changes from delayed polling responses. Test a refresh that starts before a save and returns afterward.
-- [ ] Detect conflicting updates from two tabs or devices. Verify a stale edit cannot silently overwrite a newer completion or restore a deleted task.
+- [x] Show connection status and pending changes. Queue offline edits and reconcile them on reconnect before replacing browser state. Verify creates, edits and deletions survive a refresh and reconnection. See [useTasks.js](src/useTasks.js#L15).
+- [x] Persist an empty offline list. Delete the last task and reload offline to verify it stays deleted.
+- [x] Protect pending changes from delayed polling responses. Test a refresh that starts before a save and returns afterward.
+- [x] Detect conflicting updates from two tabs or devices. Verify a stale edit cannot silently overwrite a newer completion or restore a deleted task.
 
 ### Preserve recurring work
 
@@ -43,7 +43,7 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 ### Storage and deployment
 
-- [ ] Run cleanup on a controlled schedule and avoid scanning the database on static asset requests. See [server.js](server.js#L59).
+- [ ] Run cleanup on a controlled schedule and avoid scanning the database on static asset requests. See [server.js](server.js#L60).
 - [ ] Track completion dates for one-time tasks and define retention for older records. Verify a task completed today with an old due date survives cleanup.
 - [ ] Reduce synchronous file operations and serialize updates if introducing asynchronous writes. Verify concurrent saves preserve both changes.
 - [ ] Commit a dependency lockfile and use reproducible installs in both Docker stages.

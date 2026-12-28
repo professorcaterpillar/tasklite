@@ -16,15 +16,42 @@ async function fixture(t) {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const url = 'http://127.0.0.1:' + server.address().port + '/api/tasks';
-  const post = name => fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: 'a', name })
-  });
-  const remove = () => fetch(url + '/a', { method: 'DELETE' });
+  let base = null;
+  async function write(task, expected = base) {
+    const response = await fetch(task ? url : url + '/a', {
+      method: task ? 'POST' : 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task, base: expected })
+    });
+    if (response.ok) base = task;
+    return response;
+  }
+  const post = name => write({ id: 'a', name });
+  const remove = () => write(null);
   const get = () => fetch(url);
-  return { dir, file, post, remove, get };
+  return { dir, file, post, remove, get, write };
 }
+
+test('stale updates and deletes cannot overwrite completion or resurrect a removed task', async t => {
+  const { write, get } = await fixture(t);
+  const original = { id: 'a', name: 'original', completed: false };
+  const completed = { ...original, completed: true };
+  const draft = { ...original, name: 'stale edit' };
+  assert.equal((await write(original)).status, 200);
+  assert.equal((await write(completed, original)).status, 200);
+  assert.equal((await write(completed, original)).status, 200);
+  for (const next of [draft, null]) {
+    const stale = await write(next, original);
+    assert.equal(stale.status, 409);
+    assert.deepEqual((await stale.json()).current, completed);
+  }
+  assert.deepEqual(await (await get()).json(), [completed]);
+  assert.equal((await write(null, completed)).status, 200);
+  const late = await write(draft, original);
+  assert.equal(late.status, 409);
+  assert.equal((await late.json()).current, null);
+  assert.deepEqual(await (await get()).json(), []);
+});
 
 test('only a fresh database starts empty', async t => {
   const { file, get, post, remove } = await fixture(t);

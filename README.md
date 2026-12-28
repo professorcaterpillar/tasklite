@@ -43,12 +43,38 @@ To restore a development database, stop the app, preserve a copy of the data dir
 inspect the backups, and copy the desired version to `tasks.json`. Check that the
 server user can read the file and write to the directory before restarting.
 
-If a change fails, keep the tab open and select **Retry** after resolving the issue.
-The browser keeps pending changes in memory and resumes at the first unconfirmed request.
-Reloading the tab discards that pending list.
+## Browser synchronization
 
-Run `node --test test/storage.test.js` with dependencies installed to exercise
-failure handling and recovery in temporary directories.
+The board shows connection status and the number of pending changes. Each save
+stores the task list and pending changes together in browser local storage
+(`task_tracker_data`). This includes an empty list after deleting the last task.
+The cache contains task details and notes. Clearing site data removes the cache
+and any unsent work. Offline editing requires the app to be open or loadable.
+
+When connectivity returns, the app sends pending changes in order before
+refreshing the board. It also checks every 10 seconds. If the server reports
+a storage error, select **Retry** after fixing the issue. If the browser
+cannot save locally, keep the tab open until the local save succeeds.
+
+If another device changed or deleted a task, compare the two versions.
+Choosing the server version discards pending changes for that task. Keeping
+the browser version can replace, restore or delete the task. The server checks
+the displayed version again before applying that choice.
+
+### Tasks API
+
+- `GET /api/tasks` returns the current task array.
+- `POST /api/tasks` accepts `{ "base": null, "task": { "id": "a", "name": "Example" } }`
+  for a create. For an edit, send the complete original task in `base` and
+  the updated task with the same ID in `task`. A plain task object is treated as a create.
+- `DELETE /api/tasks/:id` accepts JSON with the complete original task in `base`.
+
+Writes return `{ "success": true }` when saved or when retrying an already
+applied change. A stale write returns HTTP 409 with the current task in
+`current`, or `null` if it was deleted. Refresh older tabs after upgrading.
+
+Run `node --test test/storage.test.js test/sync.test.mjs` with dependencies
+installed. The tests use temporary directories and simulated browser storage.
 
 For my own reference later:
 - To list docker images: `docker images`

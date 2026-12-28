@@ -216,8 +216,8 @@ export default function App() {
   const columns = getColumns(boardStartDate);
   const todayStr = getTodayStr();
 
-  const { tasks, saveTasks, deleteTask, saving, failure, retry, offline, loadError, loading } = useTasks(todayStr);
-  const blocked = loading || saving || !!failure;
+  const { tasks, saveTasks, deleteTask, saving, failure, retry, status, pending, conflict, resolve } = useTasks(todayStr);
+  const blocked = status === 'loading' || saving || !!failure || !!conflict;
 
   // Keyboard Shortcuts (N for New Task)
   useEffect(() => {
@@ -355,7 +355,7 @@ export default function App() {
         completedDates: taskData.completedDates || []
     };
     
-    await saveTasks([cleanedData], () => setIsModalOpen(false));
+    await saveTasks([cleanedData], () => setIsModalOpen(false), editingTask.id ? editingTask : null);
   };
 
   const openNewTaskModal = (dateStr) => {
@@ -434,20 +434,37 @@ export default function App() {
         </table>
       </div>
 
-      {failure && (
-        <div role="alert" className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 print:hidden">
-          <div className="max-w-md rounded-xl border border-red-400 bg-slate-900 p-5 shadow-lg">
-            <p className="font-semibold break-words">Couldn’t confirm {failure.action === 'delete' ? 'deletion of' : 'changes to'} “{failure.name}”.</p>
-            <p className="my-3 text-sm">{failure.remaining} pending. Keep this tab open to retry.</p>
-            <button type="button" autoFocus onClick={retry} className="rounded bg-blue-600 px-4 py-2 text-white">Retry</button>
+      {conflict && (
+        <div role="alertdialog" aria-modal="true" aria-labelledby="conflict-title" className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-4 print:hidden">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-amber-400 bg-slate-900 p-5 shadow-lg">
+            <h2 id="conflict-title" className="text-lg font-bold">This task changed elsewhere</h2>
+            <p className="mt-2 text-sm">Choose which version to keep. This applies to all pending changes for this task.</p>
+            <TaskVersion title="Server" task={conflict.current} />
+            <TaskVersion title="This browser" task={conflict.draft} />
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button autoFocus onClick={() => resolve(false)} className="rounded bg-blue-600 px-3 py-2">Use server version</button>
+              <button onClick={() => resolve(true)} className="rounded border border-slate-500 px-3 py-2">
+                {!conflict.draft ? 'Confirm deletion' : !conflict.current ? 'Restore my task' : 'Replace server version'}
+              </button>
+            </div>
           </div>
         </div>
       )}
-      {saving && <div role="status" className="fixed top-2 left-1/2 z-[60] rounded bg-slate-700 p-2">Saving…</div>}
-      {loading && !loadError && <div role="status" className="p-2 text-center">Loading tasks…</div>}
-      {/* Screen UI */}
-      {loadError && <div role="alert" className="bg-red-900 p-2 text-center">Couldn’t load tasks. Retrying automatically.</div>}
-      {offline && <div role="status" className="bg-amber-900 p-2 text-center">Offline. Changes are stored only in this browser.</div>}
+      {failure && (
+        <div role="alert" className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 print:hidden">
+          <div className="max-w-md rounded-xl border border-red-400 bg-slate-900 p-5 shadow-lg">
+            <p>{failure.storage ? 'Couldn’t store changes in this browser. Check available space and browser permissions.' :
+              pending ? 'The server couldn’t confirm your changes. They are saved in this browser.' : 'Couldn’t load tasks from the server.'}</p>
+            <p className="my-3 text-sm">{pending} pending</p>
+            <button type="button" autoFocus onClick={failure.retry} className="rounded bg-blue-600 px-4 py-2 text-white">Retry</button>
+          </div>
+        </div>
+      )}
+      <div role="status" className={`flex items-center justify-center gap-3 px-4 py-1.5 text-sm print:hidden ${status === 'offline' ? 'bg-amber-900 text-amber-100' : 'bg-slate-950 text-slate-300'}`}>
+        <span>{saving ? 'Syncing…' : { loading: 'Loading tasks…', offline: 'Offline · Saved in this browser', online: 'Connected', error: 'Sync failed' }[status]}</span>
+        <span>{pending} pending</span>
+        {status === 'offline' && !saving && <button onClick={retry} className="underline">Retry</button>}
+      </div>
       <div inert={blocked ? '' : undefined} className="min-h-screen bg-slate-900 flex flex-col font-sans print:hidden">
         {/* Header */}
         <header className="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center shadow-sm sticky top-0 z-10">
@@ -728,6 +745,22 @@ function TaskCard({ task, isPastDue, onToggle, onEdit, onDragStart, onMove }) {
 }
 
 // --- Task Modal Component ---
+function TaskVersion({ title, task }) {
+  return (
+    <div className="mt-3 rounded-lg bg-slate-800 p-3 text-sm break-words">
+      <h3 className="font-semibold text-slate-300">{title}</h3>
+      {task ? (
+        <>
+          <p>{task.name} · {task.completed ? 'Completed' : 'Open'} · {task.dueDate}</p>
+          <p>{task.priority} · {task.timeEstimate}h · {task.recurrence}{task.recurrenceInterval > 1 && (' × ' + task.recurrenceInterval)}</p>
+          {task.completedDates?.length > 0 && <p>Completed on {task.completedDates.join(', ')}</p>}
+          {task.notes && <p className="whitespace-pre-wrap">{task.notes}</p>}
+        </>
+      ) : <p>Deleted</p>}
+    </div>
+  );
+}
+
 function TaskModal({ task, onSave, onClose, onDelete }) {
   const [formData, setFormData] = useState(task || {
     name: '', completed: false, completedDates: [], recurrence: 'none', recurrenceInterval: 1, timeEstimate: 1.0, priority: 'Medium', notes: '', dueDate: getTodayStr()
