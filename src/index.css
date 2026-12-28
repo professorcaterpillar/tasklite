@@ -1,3 +1,123 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 2px;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+}
+
+@layer components {
+  .app-view {
+    @apply flex flex-col min-w-0 bg-slate-900;
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .board-header {
+    @apply flex flex-col gap-3 border-b border-slate-700 bg-slate-800 px-3 py-2 sm:px-5 sm:py-3;
+  }
+
+  .icon-button, .toolbar-action, .primary-action, .view-choice {
+    @apply inline-flex items-center justify-center rounded-lg text-sm font-medium transition-colors;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .toolbar-action, .primary-action {
+    @apply gap-2 border px-2 sm:px-3;
+  }
+
+  .toolbar-action, .icon-button {
+    @apply bg-slate-800 text-slate-200 border-slate-600 hover:bg-slate-700;
+  }
+
+  .icon-button { @apply border; }
+  .primary-action { @apply text-white bg-blue-600 border-blue-500 hover:bg-blue-700; }
+  .view-choice { @apply text-slate-300 px-3 hover:text-white; }
+  .view-choice[aria-pressed="true"] { @apply bg-slate-700 text-white shadow-sm; }
+  .date-controls { @apply flex items-center justify-between gap-1 sm:gap-2 w-full sm:w-auto; }
+
+  .week-board {
+    --visible-days: 1;
+    @apply grid grid-flow-col gap-4 p-3 min-h-0 overflow-x-auto flex-1;
+    grid-auto-columns: calc((100% + 1rem) / var(--visible-days) - 1rem);
+    grid-template-rows: minmax(0, 1fr);
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 0.75rem;
+  }
+
+  .day-column {
+    @apply flex flex-col min-h-0 min-w-0 bg-slate-800/50 border border-slate-700 rounded-xl shadow-sm;
+    scroll-snap-align: start;
+  }
+
+  @media (min-width: 768px) { .week-board { --visible-days: 3; } }
+  @media (min-width: 1024px) { .week-board { --visible-days: 5; } }
+  @media (min-width: 1280px) { .week-board { --visible-days: 7; } }
+
+  .app-dialog {
+    @apply fixed m-auto rounded-xl text-slate-100 bg-slate-800 shadow-xl border border-slate-600;
+    width: min(28rem, 100vw - 1.5rem);
+    max-width: none;
+    max-height: calc(100dvh - 1.5rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .app-dialog::backdrop { background: rgb(2 6 23 / 70%); }
+  .dialog-panel { @apply bg-slate-800 text-slate-100; }
+  .date-field {
+    @apply w-full min-w-0 p-3 bg-slate-900 border border-slate-600 rounded-lg;
+    color-scheme: dark;
+  }
+
+  @media (max-width: 639px) {
+    .app-dialog input, .app-dialog select, .app-dialog textarea {
+      min-width: 0;
+      font-size: 16px;
+    }
+    .app-dialog button { min-height: 44px; }
+    .app-dialog form > div:last-child { flex-wrap: wrap; gap: 0.5rem; }
+  }
+}
+
+@media (hover: none) {
+  [draggable] { -webkit-user-drag: none; }
+  .move-controls { display: flex; }
+}
+
+@media print {
+  body, #root { background: white; color: black; }
+  .print-sheet { color: black; background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .print-sheet section + section { break-before: page; }
+  .print-sheet h1 { font-size: 16pt; font-weight: 700; margin-bottom: 4mm; }
+  .print-sheet table { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 9pt; }
+  .print-sheet tr { break-inside: avoid; height: 8mm; }
+  .print-sheet th, .print-sheet td {
+    border: 1px solid black;
+    padding: 1mm 1.5mm;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    text-align: left;
+  }
+  .print-sheet th { background: #ddd; }
+  .print-sheet th:first-child, .print-sheet td:first-child { width: 15mm; text-align: center; }
+  .print-sheet th:nth-child(2) { width: 35%; }
+  .print-sheet th:nth-child(3) { width: 21mm; }
+  .print-sheet th:nth-child(4) { width: 16mm; }
+  .print-sheet [data-priority="High"] { background: #ccc; font-weight: 700; }
+  .print-sheet [data-priority="Medium"] { background: #e5e5e5; }
+  .print-sheet [data-priority="Low"] { background: #f5f5f5; }
+  .print-sheet[data-color="true"] [data-priority="High"] { background: #fecaca; }
+  .print-sheet[data-color="true"] [data-priority="Medium"] { background: #fde68a; }
+  .print-sheet[data-color="true"] [data-priority="Low"] { background: #bbf7d0; }
+  .print-sheet[data-color="true"] [data-priority="Info"] { background: #bfdbfe; }
+}

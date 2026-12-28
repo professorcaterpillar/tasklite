@@ -10,7 +10,7 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 - [x] Write to a temporary file in the same directory and atomically replace the database. Interrupt a save and verify the previous file remains readable.
 - [x] Rotate backups and test restoring a previous version.
 - [x] Return an HTTP error when persistence fails. Simulate a failed write for both POST and DELETE and check the response. See [server.js](server.js#L71).
-- [x] Check HTTP status and network errors on every mutation, including rollover. Show failed changes and allow retry without losing the edit. See [taskSync.mjs](src/taskSync.mjs#L72).
+- [x] Check HTTP status and network errors on every mutation, including rollover. Show failed changes and allow retry without losing the edit. See [taskApi.mjs](src/taskApi.mjs#L1).
 
 ### Keep browser and server data consistent
 
@@ -21,7 +21,7 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 ### Preserve recurring work
 
-- [x] Support moving one occurrence and explicitly editing the whole series. Verify drag, mobile arrows and Move Forward preserve future dates when postponing a single occurrence. See [App.jsx](src/App.jsx#L115).
+- [x] Support moving one occurrence and explicitly editing the whole series. Verify drag, mobile arrows and Move Forward preserve future dates when postponing a single occurrence. See [App.jsx](src/App.jsx#L23).
 - [x] Define how multiple overdue occurrences and tasks already scheduled tomorrow should carry forward. Verify the resulting task count and distinguish deferred, skipped and completed occurrences.
 - [x] Fix overdue projection for long intervals. Verify a task repeating every 30 days remains visible on days 22 through 29 if unfinished. See [recurrence.mjs](src/recurrence.mjs#L63).
 - [x] Align completion retention with projection so completed occurrences stay completed for intervals exceeding 1,000 days. See [server.js](server.js#L13).
@@ -36,10 +36,10 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 - [x] Validate task IDs, names, dates, priorities, estimates, recurrence rules, intervals and completion history on the server. Reject invalid submissions before writing and verify existing records still load.
 - [x] Use collision-resistant IDs for new tasks and clones. Preserve existing IDs and test simultaneous creation. Move Forward keeps the original series ID and records moved dates without creating clones.
-- [x] Route Ctrl/Cmd+Enter through native form validation. Verify required fields and numeric constraints match Save Task. See [App.jsx](src/App.jsx#L634).
+- [x] Route Ctrl/Cmd+Enter through native form validation. Verify required fields and numeric constraints match Save Task. See [TaskEditor.jsx](src/components/TaskEditor.jsx#L47).
 - [x] Add confirmation or undo for deletion and make the scope of recurring series deletion explicit.
-- [x] Compute bulk changes outside the React state updater and remove the timed save delay. Verified one immediate write per changed series under Strict Mode, with one entry per open occurrence and no duplicates. See [App.jsx](src/App.jsx#L115).
-- [x] Save only tasks whose dates changed during rollover. Verify tasks already due today receive no extra writes. See [taskSync.mjs](src/taskSync.mjs#L119).
+- [x] Compute bulk changes outside the React state updater and remove the timed save delay. Verified one immediate write per changed series under Strict Mode, with one entry per open occurrence and no duplicates. See [App.jsx](src/App.jsx#L23).
+- [x] Save only tasks whose dates changed during rollover. Verify tasks already due today receive no extra writes. See [taskSync.mjs](src/taskSync.mjs#L99).
 
 ### Storage and deployment
 
@@ -54,18 +54,18 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 ### Maintainability and navigation
 
-- [ ] Extract date, recurrence and sorting functions, task API calls and synchronization logic. Verify behavior against the regression tests. See [App.jsx](src/App.jsx#L25).
-- [ ] Split the board, day columns, cards, editor and print sheet into components. Verify keyboard entry, sorting, Info exclusion from totals and tomorrow defaults.
-- [ ] Add previous and next arrows to the board and verify navigation across month and year boundaries.
-- [ ] Add an All Tasks view sorted by due date. Show only the next occurrence of each recurring series.
+- [x] Extract date, recurrence and sorting functions, task API calls and synchronization logic. Verify behavior against the regression tests. See [dates](src/dates.mjs), [recurrence](src/recurrence.mjs), [task views](src/taskViews.mjs), [API calls](src/taskApi.mjs) and [sync](src/taskSync.mjs).
+- [x] Split the board, day columns, cards, editor and print sheet into components. Verify keyboard entry, sorting, Info exclusion from totals and tomorrow defaults.
+- [x] Add previous and next arrows to the board and verify navigation across month and year boundaries.
+- [x] Add an All Tasks view sorted by due date. Show only the next occurrence of each recurring series.
 
 ## Normal priority
 
-- [ ] Add a print option to place Info tasks on a separate page.
-- [ ] Add a print option to hide completed tasks.
-- [ ] Support optional color printing and retain the monochrome default.
-- [ ] Associate labels with inputs, name icon buttons and verify keyboard focus in dialogs.
-- [ ] Verify mobile scrolling, editing and date movement on narrow screens.
+- [x] Add a print option to place Info tasks on a separate page.
+- [x] Add a print option to hide completed tasks.
+- [x] Support optional color printing and retain the monochrome default.
+- [x] Associate labels with inputs, name icon buttons and verify keyboard focus in dialogs.
+- [x] Verify mobile scrolling, editing and date movement on narrow screens. Checked in Chromium with touch input at 320–414 CSS pixels.
 
 ## Future consideration
 

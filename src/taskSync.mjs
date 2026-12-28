@@ -1,3 +1,5 @@
+import { readTasks, write } from './taskApi.mjs';
+
 export const storageKey = 'task_tracker_data';
 
 // getRandomValues also works when a local development server uses plain HTTP.
@@ -69,28 +71,6 @@ export function resolveConflict(conflict, keepMine) {
   });
 }
 
-async function write(change) {
-  const deleting = !change.task;
-  const response = await fetch(deleting ? '/api/tasks/' + encodeURIComponent(change.base.id) : '/api/tasks', {
-    method: deleting ? 'DELETE' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(30000),
-    body: JSON.stringify(change)
-  });
-  if (response.status === 409) return response.json();
-  if (response.status === 400) {
-    const rejected = await response.json();
-    // Retrying the same invalid draft would block every later offline edit.
-    if (Object.hasOwn(rejected, 'current')) {
-      return { current: rejected.current, validationError: rejected.error };
-    }
-  }
-  if (!response.ok || (await response.json()).success !== true) {
-    throw new Error('Task change was not confirmed');
-  }
-  return null;
-}
-
 export async function flush(onProgress) {
   let state = readState();
   while (state.pending.length) {
@@ -118,10 +98,7 @@ export async function flush(onProgress) {
 
 export async function pull(today, isCurrent) {
   const snapshot = localStorage.getItem(storageKey);
-  const response = await fetch('/api/tasks', { signal: AbortSignal.timeout(30000), cache: 'no-store' });
-  if (!response.ok) throw new Error('Storage unavailable');
-  const data = await response.json();
-  if (!Array.isArray(data)) throw new Error('Invalid task list');
+  const data = await readTasks();
   return updateState(state => {
     if (!isCurrent() || state.pending.length || snapshot !== localStorage.getItem(storageKey)) {
       return false;

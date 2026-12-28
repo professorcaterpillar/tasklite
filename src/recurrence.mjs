@@ -1,9 +1,5 @@
-// Due dates are calendar days. UTC arithmetic avoids varying local day lengths.
-export function addDays(date, count) {
-  const day = new Date(date);
-  day.setUTCDate(day.getUTCDate() + count);
-  return day.toISOString().slice(0, 10);
-}
+import { addDays } from './dates.mjs';
+export { addDays } from './dates.mjs';
 
 export function isSeries(task) {
   return Boolean(task.recurrence && task.recurrence !== 'none');
@@ -30,6 +26,7 @@ function* scheduledDates(task, from, through) {
       const day = new Date(date).getUTCDay();
       const weekend = day === 0 || day === 6;
       if (weekend === (rule === 'weekends')) yield date;
+      if (date === through) break;
     }
     return;
   }
@@ -137,4 +134,32 @@ export function moveForward(tasks, today) {
     updates.push({ ...task, deferredDates });
   }
   return updates;
+}
+
+// Keep the original date for completion/move operations, even when the
+// next displayed date belongs to a postponed or early occurrence.
+export function nextOccurrence(task, today) {
+  if (!isSeries(task)) return {
+    ...task, instanceId: task.id, instanceDate: task.dueDate, displayDate: task.dueDate,
+    isOverdue: !task.completed && task.dueDate < today
+  };
+
+  const closed = new Set([...(task.completedDates || []), ...(task.skippedDates || [])]);
+  const moved = task.deferredDates || {};
+  let next;
+  function consider(original, due) {
+    if (due < today || closed.has(original)) return;
+    if (!next || due < next.displayDate || (due === next.displayDate && original < next.instanceDate)) {
+      next = { ...task, instanceId: task.id + '_' + original, instanceDate: original,
+        displayDate: due, completed: false, deferred: due !== original };
+    }
+  }
+  for (const [original, due] of Object.entries(moved)) consider(original, due);
+  for (const date of scheduledDates(task, today, '9999-12-31')) {
+    if (!moved[date] && !closed.has(date)) {
+      consider(date, date);
+      break;
+    }
+  }
+  return next;
 }

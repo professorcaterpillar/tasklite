@@ -228,3 +228,136 @@ test('Strict Mode sends one immediate write per changed series or one-time task 
   await click(forward);
   assert.equal(saves.length, 3);
 });
+
+
+function namedButton(document, name) {
+  const result = [...document.querySelectorAll('button')].find(button =>
+    (button.getAttribute('aria-label') ?? button.textContent.trim()) === name);
+  assert.ok(result, 'Missing button: ' + name);
+  return result;
+}
+
+test('board arrows step one calendar day across years, Jump can be canceled, and Today resets the board', async t => {
+  const { document, click, input } = await renderBoard(t);
+  const today = new Date().toLocaleDateString('sv-SE');
+  const first = () => document.querySelector('main section').dataset.date;
+  const press = name => click(namedButton(document, name));
+  await press('Jump to date');
+  await input('boardDate', '2027-12-31');
+  await press('Close Jump to Date');
+  assert.equal(first(), today);
+  await press('Jump to date');
+  await input('boardDate', '2027-12-31');
+  await press('View Date');
+  assert.equal(first(), '2027-12-31');
+  await press('Next day');
+  assert.equal(first(), '2028-01-01');
+  await press('Previous day');
+  assert.equal(first(), '2027-12-31');
+  await press('Today');
+  assert.equal(first(), today);
+});
+
+test('editor and date picker have labels, cycle focus, and restore it on Escape; N defaults to tomorrow', async t => {
+  const { window, document, click, input } = await renderBoard(t);
+  const tomorrow = addDays(new Date().toLocaleDateString('sv-SE'), 1);
+  function key(key, shiftKey = false) {
+    return act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown',
+      { key, shiftKey, bubbles: true, cancelable: true })));
+  }
+  const add = namedButton(document, 'Add Task');
+  add.focus();
+  await key('n');
+  assert.equal(document.activeElement.name, 'name');
+  assert.equal(document.querySelector('[name="dueDate"]').value, tomorrow);
+  await input('recurrence', 'weekly');
+  assert.equal(document.querySelectorAll('dialog').length, 1);
+  for (const element of document.querySelectorAll('dialog input, dialog select, dialog textarea')) {
+    assert.ok(element.labels?.length, element.name);
+  }
+  const close = namedButton(document, 'Close task editor');
+  close.focus();
+  await key('Tab', true);
+  assert.equal(document.activeElement.type, 'submit');
+  await key('Tab');
+  assert.equal(document.activeElement, close);
+  await key('Escape');
+  assert.equal(document.activeElement, add);
+  const jump = namedButton(document, 'Jump to date');
+  jump.focus();
+  await click(jump);
+  assert.equal(document.activeElement.id, 'board-date');
+  await key('Escape');
+  assert.equal(document.activeElement, jump);
+  const iconButtons = [...document.querySelectorAll('button')].filter(el => !el.textContent.trim());
+  assert.ok(iconButtons.every(el => el.getAttribute('aria-label')));
+});
+
+test('All Tasks shows all one-time work and only the next series card and acts on that occurrence', async t => {
+  const today = new Date().toLocaleDateString('sv-SE');
+  const task = {
+    id: 'a', name: 'Primary', priority: 'Medium', dueDate: today,
+    recurrence: 'none', timeEstimate: 1, completed: false
+  };
+  const series = { ...task, id: 'b', name: 'Daily', recurrence: 'daily', completedDates: [today] };
+  const later = { ...task, id: 'c', name: 'Later', dueDate: addDays(today, 40) };
+  const info = { ...task, id: 'd', name: 'Reminder', priority: 'Info', timeEstimate: 18 };
+  const { document, click, cards, saves, button } = await renderBoard(t, [later, info, series, task]);
+  const column = document.querySelector('main section');
+  assert.ok(column.textContent.includes('2 hrs planned'));
+  assert.ok(column.querySelector('h3').textContent.includes('Primary'));
+  await click(namedButton(document, 'All Tasks'));
+  const names = () => [...document.querySelectorAll('main h3')].map(h => h.textContent.trim());
+  assert.deepEqual(names(), ['Primary', 'Reminder', 'Daily', 'Later']);
+  const edit = button('Edit series');
+  await click(edit);
+  assert.equal(document.querySelector('input[name="dueDate"]').value, today);
+  await click(namedButton(document, 'Cancel'));
+  await click(document.querySelectorAll('main [aria-label="Complete task"]')[2]);
+  assert.deepEqual(saves[0].task.completedDates, [today, addDays(today, 1)]);
+  assert.equal(document.querySelectorAll('main [aria-label="Edit series"]').length, 1);
+  await click(namedButton(document, 'Board'));
+  assert.ok(cards().length > 4);
+});
+
+test('print defaults to tomorrow in black and white and supports all three options together', async t => {
+  const today = new Date().toLocaleDateString('sv-SE');
+  const dueDate = addDays(today, 1);
+  const task = { id: 'a', name: 'Work', dueDate, recurrence: 'none', priority: 'Medium', timeEstimate: 1 };
+  const { window, document, click } = await renderBoard(t, [
+    task, { ...task, id: 'b', name: 'Finished', completed: true },
+    { ...task, id: 'c', name: 'Reference', priority: 'Info' }
+  ]);
+  const printed = [];
+  window.print = () => {
+    assert.equal(document.querySelector('dialog'), null);
+    const sheet = document.querySelector('.print-sheet');
+    printed.push({ color: sheet.dataset.color, pages: [...sheet.querySelectorAll('section')].map(el => el.textContent) });
+  };
+  const print = namedButton(document, 'Print');
+  for (const advanced of [false, true]) {
+    print.focus();
+    await click(print);
+    assert.equal(document.activeElement.value, dueDate);
+    const fields = document.querySelectorAll('dialog input, dialog select');
+    assert.equal(fields.length, 4);
+    for (const field of fields) {
+      assert.ok(field.labels.length);
+      if (field.type === 'checkbox') {
+        assert.equal(field.checked, false);
+        if (advanced) await click(field);
+      }
+    }
+    await click(document.querySelector('dialog button[type=submit]'));
+    assert.equal(document.activeElement, print);
+  }
+  assert.equal(printed.length, 2);
+  assert.equal(printed[0].color, 'false');
+  assert.equal(printed[0].pages.length, 1);
+  assert.match(printed[0].pages[0], /Finished/);
+  assert.equal(printed[1].color, 'true');
+  assert.equal(printed[1].pages.length, 2);
+  assert.match(printed[1].pages[0], /Work/);
+  assert.doesNotMatch(printed[1].pages[0], /Finished|Reference/);
+  assert.match(printed[1].pages[1], /Reference/);
+});

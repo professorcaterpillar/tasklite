@@ -17,7 +17,7 @@ Simple interface, supports mobile (ish), along with the main requirements I had:
 - New tasks default to being due tomorrow
 - "Info" level tasks do not count to the day's time total
 - Sort order is Priority -> Time Estimate (High -> Low) -> Alphabetical
-- The print sheet is made for black and white printers
+- The print sheet defaults to black and white
 
 ## Recurring tasks
 
@@ -40,12 +40,32 @@ Simple interface, supports mobile (ish), along with the main requirements I had:
   the lifetime of the series. Older versions may already have removed completion
   history beyond 1,000 days. Missing history can make old work appear overdue.
 
-## Things to work on:
-- Need arrows to navigate forward/backward in the main view without having to hit "Jump"
-- Need an "all tasks" view that shows all tasks currently entered into the system, sorted by due date (and only showing the next instance of a recurring task)
-- Need the ability to filter out "Info" level tasks onto another page when printing (as an option)
-- Hide completed items on the printed sheet
-- Color for the print sheet might be nice, but I don't have a color printer, so I don't really care
+## Board and All Tasks
+
+The left and right arrows change the first board date by one day. The seven
+columns follow that date. **Today** returns to the current day. **Jump** lets
+you choose a different start date. On a phone, swipe sideways between days
+and scroll vertically inside a day. Tap the pencil to edit. The arrows inside
+a card move that task or occurrence relative to its displayed day.
+
+**All Tasks** includes one-time work (including completed tasks still on file)
+and each recurring series' next open occurrence from today. It considers moved
+dates and skips completed and skipped dates. The list sorts by due date, then
+uses the board's usual ordering for ties. It works independently of the board's
+starting date. Switching back to **Board** restores that starting date.
+
+## Printing and keyboard access
+
+**Print** opens on tomorrow. Choose today or tomorrow and use the options
+independently or together. By default the sheet is monochrome and includes
+completed and Info tasks. You can hide completed work, move Info tasks to a
+separate page, or enable priority colors. Empty groups do not create extra
+pages. For color, select a color printer or PDF and allow background graphics
+in the browser's print settings. Skipped occurrences are always omitted.
+
+Use **N** for a new task due tomorrow. **Ctrl+Enter** or **Cmd+Enter** saves
+a valid editor form. Tab and Shift+Tab stay in the dialog. Escape cancels
+the editor, Jump or Print and returns focus to the control that opened it.
 
 ## Development deployment
 
@@ -56,8 +76,18 @@ from another device, put an authenticated HTTPS reverse proxy on the host,
 restrict it to authorized users on a trusted network, and protect both the
 board and all API routes. Keep the backend port private.
 
-To start a fresh development instance on Linux, run these commands as your
-regular user from a disposable checkout.
+### Build and try it at home
+
+Start with a fresh checkout so testing uses its own task files. Use GitHub's
+**Code** button for an HTTPS clone URL if you don't use SSH.
+
+```sh
+git clone --branch main git@github.com:professorcaterpillar/tasklite.git task-tracker-home
+cd task-tracker-home
+```
+
+**Docker Compose on Linux.** Install Docker Engine with Compose v2 or later.
+Run these commands as your regular user. The frontend and server build together.
 
 ```sh
 mkdir -p ./data
@@ -65,6 +95,33 @@ TASK_UID="$(id -u)" TASK_GID="$(id -g)" docker compose up -d --build
 docker compose ps
 curl --fail http://127.0.0.1:3000/health
 ```
+
+Open **http://127.0.0.1:3000** on that computer. If startup takes a moment,
+retry the health check or inspect `docker compose logs --tail=50`. To stop
+your test instance run `docker compose down`. Your tasks stay in `./data`.
+For later updates, from this checkout run `git pull --ff-only origin main`
+and repeat the Compose build command. Use the same UID and GID each time.
+
+**Direct Node build.** With Node.js 22 or newer, use this alternative in a
+separate fresh checkout with port 3000 free. This also works without Docker.
+
+```sh
+npm ci
+npm test
+npm run build
+npm start
+```
+
+Visit **http://127.0.0.1:3000** and stop the server with Ctrl+C. The Node
+server creates `data/` as needed. Run only one server per data directory.
+
+**Quick home test.** Press N, add a task, and check that its due date is
+tomorrow. Add a daily task, switch to All Tasks, and check for one occurrence.
+Use Jump to start on December 31 and advance one day. Check January 1, then
+return to Today. Add an Info task for tomorrow and try the print options
+with Save as PDF. Reload the page to check persistence.
+
+### Container settings and health
 
 Both Docker stages install from `package-lock.json` with `npm ci`. The runtime
 omits development dependencies and runs as the image's `node` user (1000:1000).
