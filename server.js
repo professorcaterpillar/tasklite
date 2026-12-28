@@ -13,38 +13,15 @@ function addDays(dateStr, days) {
 function runDatabaseMaintenance(tasks) {
   const today = new Date();
   
-  // Note: This runs in Docker's UTC time, which is fine because we are only
-  // using it for long-term historical data cleanup (7 days / 1000 days), 
-  // not sensitive day-to-day rollovers!
+  // A completed date is part of the series identity and can remain relevant
+  // for years. Only completed one-time tasks expire.
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   
   const sevenDaysAgoStr = addDays(todayStr, -7);
-  const historyCutoffStr = addDays(todayStr, -1000); 
-  
-  let databaseChanged = false;
-
-  const cleanedTasks = tasks.filter(task => {
-    // Clean up one-time completed tasks older than 7 days
-    if (task.recurrence === 'none' && task.completed && task.dueDate < sevenDaysAgoStr) {
-      databaseChanged = true;
-      return false; 
-    }
-    return true;
-  }).map(task => {
-    let updated = { ...task };
-
-    // Clean up recurring completion history older than 1000 days
-    if (task.recurrence !== 'none' && task.completedDates && task.completedDates.length > 0) {
-      const trimmed = task.completedDates.filter(d => d >= historyCutoffStr);
-      if (trimmed.length !== task.completedDates.length) {
-        updated.completedDates = trimmed;
-        databaseChanged = true;
-      }
-    }
-    return updated;
-  });
-
-  return databaseChanged ? cleanedTasks : tasks;
+  const kept = tasks.filter(task =>
+    !(task.recurrence === 'none' && task.completed && task.dueDate < sevenDaysAgoStr)
+  );
+  return kept.length === tasks.length ? tasks : kept;
 }
 
 function createApp(dataDir) {

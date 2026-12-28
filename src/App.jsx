@@ -1,3 +1,6 @@
+import {
+  addDays, getProjectedTasksForColumn, isSeries, moveForward, moveOccurrence, toggleOccurrence
+} from './recurrence.mjs';
 import { useTasks } from './useTasks';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
@@ -24,16 +27,6 @@ const getTodayStr = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-const toDateStr = (dateObj) => {
-  return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
-};
-
-const addDays = (dateStr, days) => {
-  const d = new Date(dateStr + 'T12:00:00'); // Use noon to avoid timezone shift issues
-  d.setDate(d.getDate() + days);
-  return toDateStr(d);
-};
-
 const getColumns = (startDate) => {
   return Array.from({ length: 7 }, (_, i) => {
     const dateStr = addDays(startDate, i);
@@ -51,139 +44,6 @@ const getColumns = (startDate) => {
       isToday: dateStr === getTodayStr()
     };
   });
-};
-
-const matchesRecurrence = (dateStr, rule, origDateStr, interval = 1) => {
-  if (rule === 'none') return dateStr === origDateStr;
-  if (dateStr < origDateStr) return false;
-
-  const d = new Date(dateStr + 'T12:00:00');
-  const orig = new Date(origDateStr + 'T12:00:00');
-  
-  // Normalize time to midnight for accurate day diffs
-  const dTime = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-  const origTime = Date.UTC(orig.getFullYear(), orig.getMonth(), orig.getDate());
-
-  if (rule === 'daily') {
-      const diffDays = Math.floor((dTime - origTime) / (1000 * 60 * 60 * 24));
-      return diffDays % interval === 0;
-  }
-  if (rule === 'weekly') {
-      if (d.getDay() !== orig.getDay()) return false;
-      const diffDays = Math.floor((dTime - origTime) / (1000 * 60 * 60 * 24));
-      const diffWeeks = Math.round(diffDays / 7);
-      return diffWeeks % interval === 0;
-  }
-  if (rule === 'monthly') {
-      const monthDiff = (d.getFullYear() - orig.getFullYear()) * 12 + (d.getMonth() - orig.getMonth());
-      if (monthDiff % interval !== 0) return false;
-      const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-      const targetDay = Math.min(orig.getDate(), daysInMonth);
-      return d.getDate() === targetDay;
-  }
-  if (rule === 'yearly') {
-      const yearDiff = d.getFullYear() - orig.getFullYear();
-      if (yearDiff % interval !== 0) return false;
-      if (d.getMonth() !== orig.getMonth()) return false;
-      const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-      const targetDay = Math.min(orig.getDate(), daysInMonth);
-      return d.getDate() === targetDay;
-  }
-  if (rule === 'weekdays') return d.getDay() >= 1 && d.getDay() <= 5;
-  if (rule === 'weekends') return d.getDay() === 0 || d.getDay() === 6;
-  if (rule === 'last_weekday') {
-      const isWeekday = d.getDay() >= 1 && d.getDay() <= 5;
-      if (!isWeekday) return false;
-      
-      let daysToAdd = 1;
-      if (d.getDay() === 5) daysToAdd = 3; 
-      
-      const nextTarget = new Date(d);
-      nextTarget.setDate(d.getDate() + daysToAdd);
-      return nextTarget.getMonth() !== d.getMonth();
-  }
-  if (rule === 'last_of_day') {
-      if (d.getDay() !== orig.getDay()) return false;
-      const nextWeek = new Date(d);
-      nextWeek.setDate(d.getDate() + 7);
-      return nextWeek.getMonth() !== d.getMonth();
-  }
-  return false;
-};
-
-const getProjectedTasksForColumn = (colDateStr, allTasks, todayStr) => {
-  let results = [];
-  
-  allTasks.forEach(task => {
-      const isRecur = task.recurrence && task.recurrence !== 'none';
-      const interval = task.recurrenceInterval || 1;
-      
-      if (!isRecur) {
-          let effectiveDate = task.dueDate;
-          let isOverdue = false;
-          if (!task.completed && task.dueDate < todayStr) {
-              effectiveDate = todayStr;
-              isOverdue = true;
-          }
-          if (effectiveDate === colDateStr) {
-              results.push({ ...task, instanceId: task.id, instanceDate: task.dueDate, isOverdue });
-          }
-      } else {
-          if (matchesRecurrence(colDateStr, task.recurrence, task.dueDate, interval)) {
-              const isCompleted = task.completedDates?.includes(colDateStr);
-              if (colDateStr < todayStr && !isCompleted) {
-                  // Rolled over to today (handled by Case B)
-              } else {
-                  results.push({
-                      ...task,
-                      instanceId: `${task.id}_${colDateStr}`,
-                      instanceDate: colDateStr,
-                      completed: !!isCompleted,
-                      isOverdue: false
-                  });
-              }
-          }
-          
-          if (colDateStr === todayStr) {
-              // Dynamic lookback to prevent the projection from losing long-interval tasks
-              // and safely avoiding any server deletion boundaries
-              let lookbackDays = 21;
-              if (['weekly', 'weekdays', 'weekends'].includes(task.recurrence)) {
-                  lookbackDays = Math.max(28, interval * 14);
-              } else if (task.recurrence === 'monthly' || task.recurrence.startsWith('last_')) {
-                  lookbackDays = Math.max(60, interval * 40);
-              } else if (task.recurrence === 'yearly') {
-                  lookbackDays = Math.max(370, interval * 370);
-              }
-
-              let lookbackStart = new Date(todayStr + 'T12:00:00');
-              lookbackStart.setDate(lookbackStart.getDate() - lookbackDays); 
-              const origDate = new Date(task.dueDate + 'T12:00:00');
-              if (origDate > lookbackStart) lookbackStart = origDate;
-              
-              let current = new Date(lookbackStart);
-              const end = new Date(todayStr + 'T12:00:00');
-              
-              while (current < end) {
-                  const dStr = toDateStr(current);
-                  if (matchesRecurrence(dStr, task.recurrence, task.dueDate, interval)) {
-                      const isCompleted = task.completedDates?.includes(dStr);
-                      if (!isCompleted) {
-                          results.push({
-                              ...task,
-                              instanceId: `${task.id}_${dStr}`,
-                              instanceDate: dStr,
-                              completed: false,
-                              isOverdue: true
-                          });
-                      }
-                  }
-                  current.setDate(current.getDate() + 1);
-              }
-          }
-      }
-  });
-  return results;
 };
 
 const PRIORITIES = {
@@ -205,6 +65,7 @@ const sortTaskHierarchy = (a, b) => {
 
 export default function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const dragged = useRef(null);
   const [editingTask, setEditingTask] = useState(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isCalendarModalOpen, setIsCalendarModalOpen] = useState(false);
@@ -250,102 +111,31 @@ export default function App() {
     return () => window.removeEventListener('resize', updateWidth);
   }, []);
 
-  // Move Forward Button Logic
   const advanceUncompletedTasks = () => {
-    const todaysProjected = getProjectedTasksForColumn(todayStr, tasks, todayStr);
-    const uncompleted = todaysProjected.filter(t => !t.completed);
-
-    if (uncompleted.length === 0) return;
-
-    const modifiedExisting = new Map();
-    const newlyCreated = [];
-    const tomorrowStr = addDays(todayStr, 1);
-
-
-    uncompleted.forEach(instance => {
-      const baseId = instance.id;
-      const originalTask = modifiedExisting.get(baseId) || tasks.find(t => t.id === baseId);
-      if (!originalTask) return;
-
-      if (!originalTask.recurrence || originalTask.recurrence === 'none') {
-        // Push standard tasks to tomorrow
-        const updated = { ...originalTask, dueDate: tomorrowStr };
-        modifiedExisting.set(baseId, updated);
-      } else {
-        // Mark the deferred occurrence so it stops rolling forward.
-        const dates = originalTask.completedDates || [];
-        const dateToMark = instance.instanceDate;
-        if (!dates.includes(dateToMark)) {
-          modifiedExisting.set(baseId, { ...originalTask, completedDates: [...dates, dateToMark] });
-        }
-
-        const occursTomorrow = matchesRecurrence(tomorrowStr, originalTask.recurrence, originalTask.dueDate, originalTask.recurrenceInterval || 1);
-
-        // If it doesn't naturally happen tomorrow, duplicate a 1-off task for tomorrow so it still gets done
-        if (!occursTomorrow) {
-          const clone = {
-            ...originalTask,
-            id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-            dueDate: tomorrowStr,
-            recurrence: 'none',
-            completedDates: [],
-            completed: false
-          };
-          newlyCreated.push(clone);
-        }
-      }
-    });
-    saveTasks([...modifiedExisting.values(), ...newlyCreated]);
+    const updates = moveForward(tasks, todayStr);
+    if (updates.length) saveTasks(updates);
   };
 
-  const handleDragStart = (e, instanceId) => {
-    e.dataTransfer.setData('taskId', instanceId);
-  };
-
-  const handleDrop = async (e, targetDate) => {
-    e.preventDefault();
-    const instanceId = e.dataTransfer.getData('taskId');
-    if (instanceId) {
-      const baseId = instanceId.split('_')[0];
-      const task = tasks.find(t => t.id === baseId);
-      if (task) {
-        const updatedTask = { ...task, dueDate: targetDate };
-        await saveTasks([updatedTask]);
-      }
+  function handleDrop(event, targetDate) {
+    event.preventDefault();
+    const card = dragged.current;
+    dragged.current = null;
+    if (card && card.instanceId === event.dataTransfer.getData('taskId')) {
+      moveTask(card, targetDate);
     }
-  };
+  }
 
-  const toggleCompletion = async (instance) => {
-    const baseId = instance.id;
-    const task = tasks.find(t => t.id === baseId);
-    if (!task) return;
-
-    let updatedTask;
-    const isRecur = task.recurrence && task.recurrence !== 'none';
-    
-    if (isRecur) {
-        const dates = task.completedDates || [];
-        const dateToToggle = instance.instanceDate; 
-        if (dates.includes(dateToToggle)) {
-            updatedTask = { ...task, completedDates: dates.filter(d => d !== dateToToggle) };
-        } else {
-            updatedTask = { ...task, completedDates: [...dates, dateToToggle] };
-        }
-    } else {
-        updatedTask = { ...task, completed: !task.completed };
+  function moveTask(card, destination) {
+    const task = tasks.find(item => item.id === card.id);
+    if (task && destination !== card.displayDate) {
+      saveTasks([moveOccurrence(task, card.instanceDate, destination)]);
     }
+  }
 
-    await saveTasks([updatedTask]);
-  };
-
-  const moveTask = async (instanceId, days) => {
-    const baseId = instanceId.split('_')[0];
-    const task = tasks.find(t => t.id === baseId);
-    if (!task) return;
-    
-    const updatedTask = { ...task, dueDate: addDays(task.dueDate, days) };
-    await saveTasks([updatedTask]);
-  };
+  function toggleCompletion(card, field) {
+    const task = tasks.find(item => item.id === card.id);
+    if (task) saveTasks([toggleOccurrence(task, card.instanceDate, field)]);
+  }
 
   const saveTask = async (taskData) => {
     const id = taskData.id || Date.now().toString();
@@ -376,7 +166,9 @@ export default function App() {
     setTimeout(() => window.print(), 100);
   };
 
-  const printTasks = getProjectedTasksForColumn(printTargetDate, tasks, todayStr).sort(sortTaskHierarchy);
+  const printTasks = getProjectedTasksForColumn(printTargetDate, tasks, todayStr)
+    .filter(task => !task.skipped)
+    .sort(sortTaskHierarchy);
 
   return (
     <>
@@ -408,7 +200,7 @@ export default function App() {
                     <div className={`w-4 h-4 border border-black mx-auto ${task.completed ? 'bg-black' : ''}`}></div>
                   </td>
                   <td className={`border border-black p-1.5 ${task.completed ? 'line-through text-gray-500 font-normal' : ''}`}>
-                    {task.name} {task.recurrence !== 'none' && '(R)'}
+                    {task.name} {isSeries(task) && '(R)'} {isSeries(task) && (' · ' + task.instanceDate)}
                   </td>
                   <td className="border border-black p-1.5">{task.priority}</td>
                   <td className="border border-black p-1.5 text-center">{Number(parseFloat(task.timeEstimate).toFixed(2))}</td>
@@ -523,7 +315,7 @@ export default function App() {
             {columns.map(col => {
               const columnTasks = getProjectedTasksForColumn(col.dateStr, tasks, todayStr);
               const totalHours = columnTasks
-                .filter(t => t.priority !== 'Info')
+                .filter(t => !t.skipped && t.priority !== 'Info')
                 .reduce((sum, t) => sum + parseFloat(t.timeEstimate || 0), 0);
 
               return (
@@ -562,8 +354,12 @@ export default function App() {
                           isPastDue={task.isOverdue}
                           onToggle={() => toggleCompletion(task)}
                           onEdit={() => editTask(task)}
-                          onDragStart={(e) => handleDragStart(e, task.instanceId)}
-                          onMove={(days) => moveTask(task.instanceId, days)}
+                          onDragStart={event => {
+                            dragged.current = task;
+                            event.dataTransfer.setData('taskId', task.instanceId);
+                          }}
+                          onSkip={() => toggleCompletion(task, 'skippedDates')}
+                          onMove={(days) => moveTask(task, addDays(task.displayDate, days))}
                         />
                       ))
                     )}
@@ -682,7 +478,7 @@ export default function App() {
 }
 
 // --- Task Card Component ---
-function TaskCard({ task, isPastDue, onToggle, onEdit, onDragStart, onMove }) {
+function TaskCard({ task, isPastDue, onToggle, onEdit, onDragStart, onMove, onSkip }) {
   const pStyle = PRIORITIES[task.priority];
 
   return (
@@ -692,8 +488,8 @@ function TaskCard({ task, isPastDue, onToggle, onEdit, onDragStart, onMove }) {
       className={`bg-slate-800 border p-3 rounded-lg shadow-sm group cursor-grab active:cursor-grabbing transition-all ${task.completed ? 'opacity-60 border-slate-700' : isPastDue ? 'border-red-500/50' : 'border-slate-700 hover:border-blue-500'}`}
     >
       <div className="flex items-start gap-3">
-        <button onClick={onToggle} className="mt-0.5 text-slate-500 hover:text-blue-400 transition-colors shrink-0">
-          {task.completed ? <CheckCircle2 className="text-green-500" size={20} /> : <Circle size={20} />}
+        <button aria-label={task.skipped ? 'Restore skipped occurrence' : task.completed ? 'Reopen task' : 'Complete task'} onClick={task.skipped ? onSkip : onToggle} className="mt-0.5 text-slate-500 hover:text-blue-400 transition-colors shrink-0">
+          {task.skipped ? <X size={20} /> : task.completed ? <CheckCircle2 className="text-green-500" size={20} /> : <Circle size={20} />}
         </button>
         
         <div className="flex-1 min-w-0">
@@ -702,7 +498,10 @@ function TaskCard({ task, isPastDue, onToggle, onEdit, onDragStart, onMove }) {
               {task.recurrence !== 'none' && <RefreshCw size={12} className="text-blue-400 mt-1 shrink-0" />}
               {task.name}
             </h3>
-            <button onClick={onEdit} className="text-slate-500 hover:text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity">
+            <button aria-label={isSeries(task) ? 'Edit series' : 'Edit task'}
+              onClick={onEdit}
+              title={isSeries(task) ? 'Edit series' : 'Edit task'}
+              className="text-slate-400 hover:text-blue-400 lg:opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity">
               <Edit2 size={14} />
             </button>
           </div>
@@ -718,6 +517,16 @@ function TaskCard({ task, isPastDue, onToggle, onEdit, onDragStart, onMove }) {
               {Number(parseFloat(task.timeEstimate).toFixed(2))}h
             </span>
 
+            {isSeries(task) && (
+              <span className="text-xs text-slate-300">
+                {task.deferred ? 'Moved from ' : 'Scheduled for '}{task.instanceDate}
+              </span>
+            )}
+            {isSeries(task) && !task.completed && (
+              <button onClick={onSkip} className="text-xs text-blue-300 hover:underline">
+                {task.skipped ? 'Skipped · Undo' : 'Skip occurrence'}
+              </button>
+            )}
             {isPastDue && (
               <span className="text-xs flex items-center text-red-400 bg-red-900/30 px-2 py-0.5 rounded-md font-medium border border-red-800/50">
                 <AlertCircle size={12} className="mr-1" /> Overdue
@@ -735,16 +544,15 @@ function TaskCard({ task, isPastDue, onToggle, onEdit, onDragStart, onMove }) {
       </div>
 
       {/* Mobile Move Controls */}
-      <div className="mt-3 pt-2 border-t border-slate-700 flex justify-between opacity-0 group-hover:opacity-100 lg:hidden group-hover:flex transition-opacity">
-        <button onClick={() => onMove(-1)} className="p-1 text-slate-500 hover:text-blue-400 hover:bg-blue-900/30 rounded"><ChevronLeft size={16}/></button>
-        <div className="text-[10px] text-slate-500 font-medium uppercase tracking-widest flex items-center">Shift Schedule</div>
-        <button onClick={() => onMove(1)} className="p-1 text-slate-500 hover:text-blue-400 hover:bg-blue-900/30 rounded"><ChevronRight size={16}/></button>
+      <div className="mt-3 pt-2 border-t border-slate-700 flex justify-between lg:hidden lg:group-hover:flex transition-opacity">
+        <button aria-label="Move back one day" onClick={() => onMove(-1)} className="p-1 text-slate-500 hover:text-blue-400 hover:bg-blue-900/30 rounded"><ChevronLeft size={16}/></button>
+        <div className="text-[10px] text-slate-500 font-medium uppercase tracking-widest flex items-center">{isSeries(task) ? 'Move occurrence' : 'Move task'}</div>
+        <button aria-label="Move ahead one day" onClick={() => onMove(1)} className="p-1 text-slate-500 hover:text-blue-400 hover:bg-blue-900/30 rounded"><ChevronRight size={16}/></button>
       </div>
     </div>
   );
 }
 
-// --- Task Modal Component ---
 function TaskVersion({ title, task }) {
   return (
     <div className="mt-3 rounded-lg bg-slate-800 p-3 text-sm break-words">
@@ -754,6 +562,10 @@ function TaskVersion({ title, task }) {
           <p>{task.name} · {task.completed ? 'Completed' : 'Open'} · {task.dueDate}</p>
           <p>{task.priority} · {task.timeEstimate}h · {task.recurrence}{task.recurrenceInterval > 1 && (' × ' + task.recurrenceInterval)}</p>
           {task.completedDates?.length > 0 && <p>Completed on {task.completedDates.join(', ')}</p>}
+          {task.skippedDates?.length > 0 && <p>Skipped {task.skippedDates.join(', ')}</p>}
+          {Object.entries(task.deferredDates || {}).map(([from, to]) => (
+            <p key={from}>Moved from {from} to {to}</p>
+          ))}
           {task.notes && <p className="whitespace-pre-wrap">{task.notes}</p>}
         </>
       ) : <p>Deleted</p>}
@@ -792,9 +604,9 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
 
   return (
     <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center items-center p-4 z-50">
-      <div className="bg-slate-800 rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-700">
+      <div className="bg-slate-800 rounded-xl shadow-xl w-full max-w-md max-h-[95vh] overflow-y-auto border border-slate-700">
         <div className="flex justify-between items-center p-4 border-b border-slate-700 bg-slate-900/50">
-          <h2 className="text-lg font-bold text-slate-100">{formData.id ? 'Edit' : 'New'} Task</h2>
+          <h2 className="text-lg font-bold text-slate-100">{isSeries(task) && task.id ? 'Edit series' : formData.id ? 'Edit Task' : 'New Task'}</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-200 p-1 rounded-md hover:bg-slate-700 transition-colors">
             <X size={20} />
           </button>
@@ -809,6 +621,9 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
           }}
           className="p-5 space-y-4"
         >
+          {task?.id && isSeries(task) && (
+            <p className="text-sm text-blue-200">Changes apply to the entire series. Drag a card or use its arrows to move just one occurrence.</p>
+          )}
           {/* 1. Task Name */}
           <div>
             <label className="block text-sm font-semibold text-slate-300 mb-1">Task Name</label>
@@ -928,7 +743,7 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
                 onClick={() => onDelete(formData.id)}
                 className="text-red-400 text-sm font-medium hover:text-red-300 hover:bg-red-900/30 px-3 py-1.5 rounded-lg transition-colors"
               >
-                Delete Task
+                {isSeries(task) ? 'Delete series' : 'Delete Task'}
               </button>
             ) : <div></div>}
             
@@ -944,7 +759,7 @@ function TaskModal({ task, onSave, onClose, onDelete }) {
                 type="submit"
                 className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-sm"
               >
-                Save Task
+                {task?.id && isSeries(task) ? 'Save series' : 'Save Task'}
               </button>
             </div>
           </div>

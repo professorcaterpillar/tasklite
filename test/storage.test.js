@@ -53,6 +53,27 @@ test('stale updates and deletes cannot overwrite completion or resurrect a remov
   assert.deepEqual(await (await get()).json(), []);
 });
 
+test('maintenance keeps recurring decisions beyond 1,000 days while expiring old one-time work', async t => {
+  const { file, get } = await fixture(t);
+  const series = {
+    id: 'series', dueDate: '2012-02-29', recurrence: 'yearly', recurrenceInterval: 4,
+    completedDates: ['2012-02-29'], skippedDates: ['2016-02-29'],
+    deferredDates: { '2020-02-29': '2020-03-01' }
+  };
+  const once = { id: 'once', dueDate: '2012-02-29', recurrence: 'none', completed: true };
+  fs.writeFileSync(file, JSON.stringify([series, once]));
+  const { getProjectedTasksForColumn } = await import('../src/recurrence.mjs');
+  const day = '2024-02-29';
+  for (let i = 0; i < 2; i++) {
+    const saved = await (await get()).json();
+    assert.deepEqual(saved, [series]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)), [series]);
+    const cards = getProjectedTasksForColumn(day, saved, day);
+    assert.deepEqual(cards.map(card => card.instanceDate).sort(), ['2020-02-29', day]);
+    assert.equal(getProjectedTasksForColumn('2012-02-29', saved, day)[0].completed, true);
+  }
+});
+
 test('only a fresh database starts empty', async t => {
   const { file, get, post, remove } = await fixture(t);
   assert.deepEqual(await (await get()).json(), []);

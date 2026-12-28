@@ -9,7 +9,7 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 - [x] Distinguish a missing database from an unreadable or malformed file. Block writes after a read failure and verify the original bytes survive a subsequent save. See [task-store.js](task-store.js#L5).
 - [x] Write to a temporary file in the same directory and atomically replace the database. Interrupt a save and verify the previous file remains readable.
 - [x] Rotate backups and test restoring a previous version.
-- [x] Return an HTTP error when persistence fails. Simulate a failed write for both POST and DELETE and check the response. See [server.js](server.js#L56).
+- [x] Return an HTTP error when persistence fails. Simulate a failed write for both POST and DELETE and check the response. See [server.js](server.js#L34).
 - [x] Check HTTP status and network errors on every mutation, including rollover. Show failed changes and allow retry without losing the edit. See [taskSync.mjs](src/taskSync.mjs#L66).
 
 ### Keep browser and server data consistent
@@ -21,14 +21,14 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 ### Preserve recurring work
 
-- [ ] Support moving one occurrence and explicitly editing the whole series. Verify drag, mobile arrows and Move Forward preserve future dates when postponing a single occurrence. See [App.jsx](src/App.jsx#L254).
-- [ ] Define how multiple overdue occurrences and tasks already scheduled tomorrow should carry forward. Verify the resulting task count and distinguish deferred, skipped and completed occurrences.
-- [ ] Fix overdue projection for long intervals. Verify a task repeating every 30 days remains visible on days 22 through 29 if unfinished. See [App.jsx](src/App.jsx#L147).
-- [ ] Align completion retention with projection so completed occurrences stay completed for intervals exceeding 1,000 days. See [server.js](server.js#L21).
+- [x] Support moving one occurrence and explicitly editing the whole series. Verify drag, mobile arrows and Move Forward preserve future dates when postponing a single occurrence. See [App.jsx](src/App.jsx#L114).
+- [x] Define how multiple overdue occurrences and tasks already scheduled tomorrow should carry forward. Verify the resulting task count and distinguish deferred, skipped and completed occurrences.
+- [x] Fix overdue projection for long intervals. Verify a task repeating every 30 days remains visible on days 22 through 29 if unfinished. See [recurrence.mjs](src/recurrence.mjs#L63).
+- [x] Align completion retention with projection so completed occurrences stay completed for intervals exceeding 1,000 days. See [server.js](server.js#L13).
 
 ### Regression tests
 
-- [ ] Add a repeatable test command covering persistence failures, offline recovery, concurrent edits and recurrence movement. Include month ends, leap years, daylight saving changes and custom intervals.
+- [x] Add a repeatable test command (`npm test`) covering persistence failures, offline recovery, concurrent edits and recurrence movement. Include month ends, leap years, daylight saving changes and custom intervals.
 
 ## Medium priority
 
@@ -36,14 +36,14 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 - [ ] Validate task IDs, names, dates, priorities, estimates, recurrence rules, intervals and completion history on the server. Reject invalid submissions before writing and verify existing records still load.
 - [ ] Use collision-resistant IDs for new tasks and clones. Preserve existing IDs and test simultaneous creation.
-- [ ] Route Ctrl/Cmd+Enter through native form validation. Verify required fields and numeric constraints match Save Task. See [App.jsx](src/App.jsx#L772).
+- [ ] Route Ctrl/Cmd+Enter through native form validation. Verify required fields and numeric constraints match Save Task. See [App.jsx](src/App.jsx#L617).
 - [ ] Add confirmation or undo for deletion and make the scope of recurring series deletion explicit.
-- [ ] Compute bulk changes outside the React state updater and remove the timed save delay. Verify one clone per intended occurrence under Strict Mode. See [App.jsx](src/App.jsx#L260).
+- [ ] Compute bulk changes outside the React state updater and remove the timed save delay. Verify one clone per intended occurrence under Strict Mode. See [App.jsx](src/App.jsx#L114).
 - [ ] Save only tasks whose dates changed during rollover. Verify tasks already due today receive no extra writes.
 
 ### Storage and deployment
 
-- [ ] Run cleanup on a controlled schedule and avoid scanning the database on static asset requests. See [server.js](server.js#L60).
+- [ ] Run cleanup on a controlled schedule and avoid scanning the database on static asset requests. See [server.js](server.js#L37).
 - [ ] Track completion dates for one-time tasks and define retention for older records. Verify a task completed today with an old due date survives cleanup.
 - [ ] Reduce synchronous file operations and serialize updates if introducing asynchronous writes. Verify concurrent saves preserve both changes.
 - [ ] Commit a dependency lockfile and use reproducible installs in both Docker stages.
@@ -54,7 +54,7 @@ Check each item after verifying the behavior described. Use synthetic tasks and 
 
 ### Maintainability and navigation
 
-- [ ] Extract date, recurrence and sorting functions, task API calls and synchronization logic. Verify behavior against the regression tests. See [App.jsx](src/App.jsx#L21).
+- [ ] Extract date, recurrence and sorting functions, task API calls and synchronization logic. Verify behavior against the regression tests. See [App.jsx](src/App.jsx#L25).
 - [ ] Split the board, day columns, cards, editor and print sheet into components. Verify keyboard entry, sorting, Info exclusion from totals and tomorrow defaults.
 - [ ] Add previous and next arrows to the board and verify navigation across month and year boundaries.
 - [ ] Add an All Tasks view sorted by due date. Show only the next occurrence of each recurring series.

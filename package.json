@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "node --test",
     "start": "node server.js"
   },
   "dependencies": {
@@ -15,6 +16,7 @@
     "lucide-react": "^0.395.0"
   },
   "devDependencies": {
+    "jsdom": "^26.1.0",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",

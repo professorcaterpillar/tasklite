@@ -19,11 +19,31 @@ Simple interface, supports mobile (ish), along with the main requirements I had:
 - Sort order is Priority -> Time Estimate (High -> Low) -> Alphabetical
 - The print sheet is made for black and white printers
 
+## Recurring tasks
+
+- Drag a card or tap its arrows to move that occurrence. The arrows start
+  from the day shown on the board, even for overdue work. Moving an occurrence
+  back to its original date clears the exception. **Edit series** changes the
+  shared task details and schedule. **Delete series** removes the entire series.
+- Today includes all unfinished occurrences due before today. **Move Forward**
+  sends each open occurrence to tomorrow once. If two overdue occurrences,
+  today's occurrence and tomorrow's regular occurrence are all open, tomorrow
+  shows four cards. Each counts toward planned time unless its priority is Info.
+  Repeating the action with nothing left today makes no further changes.
+- A moved card shows its original date. **Skip occurrence** leaves a reversible
+  skipped card on its scheduled day, excluded from planned hours and printouts.
+  Completion and skipping are independent of moving. Completing one of several
+  cards on the same day leaves the others open.
+- Recurring records keep their original start date and interval. The optional
+  `deferredDates` map links each original date to its new date. `skippedDates`
+  and `completedDates` refer to original dates. The server retains these for
+  the lifetime of the series. Older versions may already have removed completion
+  history beyond 1,000 days. Missing history can make old work appear overdue.
+
 ## Things to work on:
 - Need arrows to navigate forward/backward in the main view without having to hit "Jump"
 - Need an "all tasks" view that shows all tasks currently entered into the system, sorted by due date (and only showing the next instance of a recurring task)
 - Need the ability to filter out "Info" level tasks onto another page when printing (as an option)
-- If a recurring task is pushed to the next day, don't update the recurrence; clone it and keep the original recurrence
 - Hide completed items on the printed sheet
 - Color for the print sheet might be nice, but I don't have a color printer, so I don't really care
 
@@ -73,8 +93,12 @@ Writes return `{ "success": true }` when saved or when retrying an already
 applied change. A stale write returns HTTP 409 with the current task in
 `current`, or `null` if it was deleted. Refresh older tabs after upgrading.
 
-Run `node --test test/storage.test.js test/sync.test.mjs` with dependencies
-installed. The tests use temporary directories and simulated browser storage.
+## Development and regression tests
+
+Use Node.js 22 or newer and run `npm install` to install project dependencies,
+including jsdom for board interactions. Run `npm test` for the full suite and
+`npm run build` for the production frontend build. Tests use temporary files,
+an ephemeral loopback server, and simulated browser storage and events.
 
 For my own reference later:
 - To list docker images: `docker images`
