@@ -69,12 +69,13 @@ the editor, Jump or Print and returns focus to the control that opened it.
 
 ## Development deployment
 
-TaskLite is a shared, single-user board. Anyone with access can read, change
-and delete every task. The Compose configuration publishes only
-`127.0.0.1:3000`. Keep it local to a trusted development machine. For access
-from another device, put an authenticated HTTPS reverse proxy on the host,
-restrict it to authorized users on a trusted network, and protect both the
-board and all API routes. Keep the backend port private.
+TaskLite is a shared, single-user board. Anyone who can reach the board
+can read, change and delete all tasks. Compose publishes port 3000 on all
+host IPv4 interfaces by default for use on a trusted, isolated LAN. On a host
+with multiple networks, set `TASK_BIND_IP` to the home LAN address. Keep
+port 3000 private and do not forward it from your router. Before allowing
+access beyond your trusted network, put an authenticated HTTPS reverse proxy
+in front of both the board and API and restrict direct access to the backend.
 
 ### Build and try it at home
 
@@ -96,11 +97,43 @@ docker compose ps
 curl --fail http://127.0.0.1:3000/health
 ```
 
-Open **http://127.0.0.1:3000** on that computer. If startup takes a moment,
-retry the health check or inspect `docker compose logs --tail=50`. To stop
-your test instance run `docker compose down`. Your tasks stay in `./data`.
-For later updates, from this checkout run `git pull --ff-only origin main`
-and repeat the Compose build command. Use the same UID and GID each time.
+Open **http://127.0.0.1:3000** on the Docker host. On another computer,
+use the **Docker host's LAN IPv4 address**, for example **http://192.168.1.50:3000**.
+Use the address shown for that host in your router's device list. A browser
+using 127.0.0.1 always connects to the computer running the browser.
+
+### Updating an existing Compose instance for LAN access
+
+From your existing checkout, update `docker-compose.yml`. Keep the same
+`./data` directory and the same `TASK_UID` and `TASK_GID` values as before.
+Recreate the container to apply the new port mapping. A restart alone keeps
+the previous binding. For a port-only change, reuse your existing image:
+
+```sh
+docker compose up -d --force-recreate --no-build
+docker compose ps
+```
+
+If you also updated the app code, replace `--no-build` with `--build`.
+
+The optional `TASK_BIND_IP` controls which address Docker publishes on the host.
+Set it in a local `.env` file next to `docker-compose.yml` before starting or
+recreating the service.
+
+| Setting | Access |
+| --- | --- |
+| Unset or `TASK_BIND_IP=0.0.0.0` | All host IPv4 interfaces, including loopback |
+| `TASK_BIND_IP=192.168.1.50` | Only that host interface. Replace the example with the host's own LAN address and use that address on both machines. |
+| `TASK_BIND_IP=127.0.0.1` | This computer only |
+
+Confirm the intended address in `docker compose ps`. From the other computer,
+visit `http://192.168.1.50:3000/health` using your host's address. Expect
+`{"status":"ok"}`. If the check fails, verify the host address, check that
+the devices can reach each other on TCP port 3000 and inspect
+`docker compose logs --tail=50`. Run `docker compose down` to stop the test
+instance. Tasks persist in `./data`.
+
+### Running without Docker
 
 **Direct Node build.** With Node.js 22 or newer, use this alternative in a
 separate fresh checkout with port 3000 free. This also works without Docker.
@@ -134,7 +167,7 @@ primary file and backups. Compose refuses to create a missing bind directory.
 
 For direct Node runs, `npm start` listens on `BIND_ADDRESS` (default
 `127.0.0.1`) and `PORT` (default `3000`). The image listens on all container
-interfaces so Compose can reach it through the localhost mapping. The Compose
+interfaces so Compose can reach it through the published host port. The Compose
 port mapping assumes internal port 3000.
 
 `GET /health` returns HTTP 200 with `{ "status": "ok" }` when the web server
